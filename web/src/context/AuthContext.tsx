@@ -1,0 +1,109 @@
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import { apiFetch, getStoredToken, setStoredToken } from '../api/client';
+import type { SessionUser } from '../api/types';
+import { AuthContext } from './useAuth';
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const [token, setToken] = useState<string | null>(() => getStoredToken());
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [loading, setLoading] = useState<boolean>(() => Boolean(getStoredToken()));
+  const [liveBanner, setLiveBanner] = useState<string | null>(null);
+
+  const signOut = useCallback(() => {
+    setStoredToken(null);
+    setToken(null);
+    setUser(null);
+    queryClient.clear();
+  }, [queryClient]);
+
+  const refreshUser = useCallback(async () => {
+    const activeToken = getStoredToken();
+    if (!activeToken) {
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+    try {
+      const me = await apiFetch<SessionUser>('/me');
+      setUser(me);
+    } catch {
+      signOut();
+    } finally {
+      setLoading(false);
+    }
+  }, [signOut]);
+
+  useEffect(() => {
+    void refreshUser();
+  }, [refreshUser]);
+
+  // Live WebSocket subscription for instant contact-unlock, chat, and alert updates
+  useEffect(() => {
+    if (!token || typeof window === 'undefined' || !('WebSocket' in window)) return;
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`);
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(String(event.data)) as {
+          type: string;
+          payload?: { title?: string; status?: string; contactRequestId?: string };
+        };
+        if (msg.type === 'notification:new') {
+          if (msg.payload?.title) setLiveBanner(msg.payload.title);
+          void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          void refreshUser();
+        } else if (msg.type === 'request:updated') {
+          void queryClient.invalidateQueries({ queryKey: ['requests'] });
+          void queryClient.invalidateQueries({ queryKey: ['search'] });
+          void queryClient.invalidateQueries({ queryKey: ['donor'] });
+        } else if (msg.type === 'chat:message') {
+          void queryClient.invalidateQueries({ queryKey: ['chat'] });
+        }
+      } catch {
+        // Ignore malformed socket frames
+      }
+    };
+
+    return () => {
+      ws.close();
+    };
+  }, [token, queryClient, refreshUser]);
+
+  const setSession = useCallback(
+    (nextToken: string, nextUser: SessionUser) => {
+      setStoredToken(nextToken);
+      setToken(nextToken);
+      setUser(nextUser);
+      setLoading(false);
+      void queryClient.invalidateQueries();
+    },
+    [queryClient],
+  );
+
+  const dismissBanner = useCallback(() => setLiveBanner(null), []);
+
+  const value = useMemo(
+    () => ({
+      user,
+      token,
+      loading,
+      liveBanner,
+      dismissBanner,
+      setSession,
+      refreshUser,
+      signOut,
+    }),
+    [user, token, loading, liveBanner, dismissBanner, setSession, refreshUser, signOut],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
