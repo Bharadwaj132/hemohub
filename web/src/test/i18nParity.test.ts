@@ -77,6 +77,14 @@ describe('i18n dictionary parity & formatting', () => {
     it(`matches all keys, non-empty strings, arrays, and placeholders between en and ${code}`, () => {
       assertDictParity(en as unknown as { [key: string]: DictNode }, dict as unknown as { [key: string]: DictNode }, code);
     });
+
+    it(`keeps standalone Hemohub brand in English and avoids mixed English+regional combos in ${code}`, () => {
+      const serialized = JSON.stringify(dict);
+      expect(dict.app.name).toBe('Hemohub');
+      expect(dict.landing.compareColNew).toBe('Hemohub');
+      expect(serialized).not.toMatch(/\(Hemohub\)|\(Seeker\)|\(Donor\)|\(Cooldown\)/);
+      expect(serialized).not.toMatch(/Hemohub\s*(తో|లో|ను|న|ಜೊತೆ|ನಲ್ಲಿ|के साथ|में|पर)/);
+    });
   }
 
   it('translates every enum and returns valid BCP 47 locale tags for all 4 languages', () => {

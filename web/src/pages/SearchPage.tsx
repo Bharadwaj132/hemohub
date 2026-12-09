@@ -347,7 +347,16 @@ export function SearchPage() {
             <button
               type="button"
               className="hh-btn hh-btn-sm hh-btn-primary"
-              onClick={() => setAppLanguage(suggestedLang as LanguageCode)}
+              onClick={() => {
+                const next = suggestedLang as LanguageCode;
+                setAppLanguage(next);
+                if (user) {
+                  void apiFetch('/me', {
+                    method: 'PATCH',
+                    body: JSON.stringify({ preferredLanguage: next }),
+                  }).catch(() => {});
+                }
+              }}
             >
               {t('search.switchLangBtn')}
             </button>

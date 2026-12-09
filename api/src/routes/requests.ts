@@ -5,7 +5,7 @@ import { query, withTransaction } from '../db/pool';
 import { requireAuth } from '../middleware/auth';
 import { recordAudit } from '../services/audit';
 import { BLOOD_GROUPS } from '../services/compatibility';
-import { evaluateDonorEligibility } from '../services/cooldown';
+import { evaluateDonorEligibility, restDaysFor } from '../services/cooldown';
 import { dispatchNotification } from '../services/notifications';
 import { maskDonorAlias, maskPhone } from '../services/phones';
 import { detectFlags } from '../services/safety';
@@ -97,6 +97,15 @@ async function applyConsentDecision(
       [nextStatus, row.id],
     );
 
+    if (action === 'REVOKE') {
+      await client.query(
+        `UPDATE blood_request_responses
+         SET status = 'WITHDRAWN', responded_at = NOW()
+         WHERE contact_request_id = $1 AND status IN ('ACCEPTED_SHARE', 'ACCEPTED_PRIVATE')`,
+        [row.id],
+      );
+    }
+
     return { ok: true, row: { ...row, status: nextStatus } };
   });
 }
@@ -168,9 +177,10 @@ requestsRouter.post('/requests', requireAuth, async (req, res, next) => {
       full_name: string;
       is_available: boolean;
       last_donation_date: string | null;
+      sex: 'M' | 'F' | null;
       is_active: boolean;
     }>(
-      `SELECT dp.user_id, u.phone, u.full_name, dp.is_available, dp.last_donation_date, u.is_active
+      `SELECT dp.user_id, u.phone, u.full_name, dp.is_available, dp.last_donation_date, dp.sex, u.is_active
        FROM donor_profiles dp
        JOIN users u ON u.id = dp.user_id
        WHERE dp.user_id = $1`,
@@ -185,7 +195,7 @@ requestsRouter.post('/requests', requireAuth, async (req, res, next) => {
       res.status(409).json({ error: 'This donor is currently marked unavailable.' });
       return;
     }
-    const eligibility = evaluateDonorEligibility(donor.last_donation_date);
+    const eligibility = evaluateDonorEligibility(donor.last_donation_date, new Date(), restDaysFor(donor.sex));
     if (!eligibility.isEligible) {
       res.status(409).json({
         error: `Donor is in the 3-month cooldown period until ${eligibility.nextEligibleDate}.`,

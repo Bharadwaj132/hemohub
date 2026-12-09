@@ -197,4 +197,91 @@ describe.skipIf(!runDbTests)('Hemohub API End-to-End Integration', () => {
     // Cleanup test donor
     await query('DELETE FROM users WHERE id = $1', [testDonor.userId]);
   });
+
+  it('enforces 120-day female cooldown in search and handles broadcast request + consent sync', async () => {
+    const femaleDonor = await loginWithDemoPhone('9000000197');
+    const seeker = await loginWithDemoPhone('9000000196');
+    const hundredDaysAgo = new Date(Date.now() - 100 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    // Register female donor with donation 100 days ago (> 90 days male cap, < 120 days female cap)
+    const putProf = await request(app)
+      .put('/api/v1/donor/profile')
+      .set('Authorization', `Bearer ${femaleDonor.token}`)
+      .send({
+        bloodGroup: 'AB-',
+        locality: 'Kondapur',
+        isAvailable: true,
+        sex: 'F',
+        birthYear: 1995,
+        lastDonationDate: hundredDaysAgo,
+      });
+    expect(putProf.status).toBe(200);
+    expect(putProf.body.profile.eligibility.isEligible).toBe(false);
+
+    const searchFemale = await request(app).get('/api/v1/search?bloodGroup=AB-&area=Kondapur&includeCompatible=false');
+    expect(searchFemale.status).toBe(200);
+    expect(searchFemale.body.donors.map((d: { id: string }) => d.id)).not.toContain(femaleDonor.userId);
+
+    // Eligible female donor (>= 125 days) appears and can answer a broadcast request + revoke cleanly
+    const olderDate = new Date(Date.now() - 125 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    await request(app)
+      .put('/api/v1/donor/profile')
+      .set('Authorization', `Bearer ${femaleDonor.token}`)
+      .send({
+        bloodGroup: 'AB-',
+        locality: 'Kondapur',
+        isAvailable: true,
+        sex: 'F',
+        birthYear: 1995,
+        lastDonationDate: olderDate,
+      });
+
+    const today = new Date().toISOString().slice(0, 10);
+    const brRes = await request(app)
+      .post('/api/v1/blood-requests')
+      .set('Authorization', `Bearer ${seeker.token}`)
+      .send({
+        patientFirstName: 'Ramesh',
+        patientLastName: 'Rao',
+        attendeeFirstName: 'Sita',
+        attendeeLastName: 'Rao',
+        attendeePhone: '9000000196',
+        bloodGroup: 'AB-',
+        component: 'WB',
+        unitsNeeded: 1,
+        requiredDate: today,
+        urgency: 'URGENT',
+        hospitalName: 'KIMS Kondapur',
+        areaLabel: 'Kondapur',
+        notes: 'Please confirm before evening',
+        consentGiven: true,
+      });
+    expect(brRes.status).toBe(201);
+    const brId = brRes.body.request.id;
+
+    // Donor responds keeping phone private
+    const respRes = await request(app)
+      .post(`/api/v1/blood-requests/${brId}/respond`)
+      .set('Authorization', `Bearer ${femaleDonor.token}`)
+      .send({ action: 'PRIVATE' });
+    expect(respRes.status).toBe(200);
+    expect(respRes.body.status).toBe('ACCEPTED_PRIVATE');
+    const crId = respRes.body.contactRequestId;
+
+    // Revoking via /requests/:id/respond must also mark blood_request_responses WITHDRAWN
+    const revRes = await request(app)
+      .post(`/api/v1/requests/${crId}/respond`)
+      .set('Authorization', `Bearer ${femaleDonor.token}`)
+      .send({ action: 'REVOKE' });
+    expect(revRes.status).toBe(200);
+
+    const trackerAfterRevoke = await request(app)
+      .get(`/api/v1/blood-requests/${brId}`)
+      .set('Authorization', `Bearer ${seeker.token}`);
+    expect(trackerAfterRevoke.body.counts.accepted).toBe(0);
+    expect(trackerAfterRevoke.body.counts.withdrawn).toBe(1);
+
+    await query('DELETE FROM blood_requests WHERE id = $1', [brId]);
+    await query('DELETE FROM users WHERE id IN ($1, $2)', [femaleDonor.userId, seeker.userId]);
+  });
 });

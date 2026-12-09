@@ -201,6 +201,12 @@ export function DonorDashboardPage() {
   const profile = profileQuery.data?.profile;
   const eligibility = profile?.eligibility ?? historyQuery.data?.eligibility;
   const history = historyQuery.data;
+  const birthYearNum = Number(birthYear);
+  const birthYearInvalid =
+    birthYear !== '' &&
+    (!Number.isFinite(birthYearNum) ||
+      new Date().getFullYear() - birthYearNum < 18 ||
+      new Date().getFullYear() - birthYearNum > 65);
 
   return (
     <div className="hh-stack" style={{ gap: 20 }}>
@@ -434,6 +440,10 @@ export function DonorDashboardPage() {
           className="hh-stack"
           onSubmit={(e) => {
             e.preventDefault();
+            if (birthYearInvalid) {
+              setProfileError(t('registerDonor.ageError'));
+              return;
+            }
             saveProfile.mutate();
           }}
         >
@@ -495,12 +505,17 @@ export function DonorDashboardPage() {
                 id="birth-year-input"
                 type="number"
                 className="hh-input"
-                min={1900}
-                max={new Date().getFullYear()}
+                min={new Date().getFullYear() - 65}
+                max={new Date().getFullYear() - 18}
                 placeholder={t('donor.birthYearPlaceholder')}
                 value={birthYear}
                 onChange={(e) => setBirthYear(e.target.value)}
               />
+              {birthYearInvalid && (
+                  <small className="hh-field-error" style={{ display: 'block', marginTop: 4 }}>
+                    {t('registerDonor.ageError')}
+                  </small>
+                )}
             </div>
             <div>
               <span className="hh-label">{t('donor.sexLabel')}</span>
@@ -519,7 +534,11 @@ export function DonorDashboardPage() {
           </div>
 
           <div>
-            <button type="submit" className="hh-btn hh-btn-primary" disabled={saveProfile.isPending}>
+            <button
+              type="submit"
+              className="hh-btn hh-btn-primary"
+              disabled={saveProfile.isPending || birthYearInvalid}
+            >
               {saveProfile.isPending ? t('common.saving') : t('donor.saveProfile')}
             </button>
           </div>

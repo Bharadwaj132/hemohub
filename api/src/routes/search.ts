@@ -8,7 +8,7 @@ import {
   type BloodComponent,
   type BloodGroup,
 } from '../services/compatibility';
-import { computeStarTier, evaluateDonorEligibility } from '../services/cooldown';
+import { computeStarTier, evaluateDonorEligibility, restDaysFor } from '../services/cooldown';
 import {
   findNearestLocality,
   haversineKm,
@@ -217,7 +217,7 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
       .filter((org) => org.distanceKm <= radiusKm && (!bloodGroup || org.matchingUnits > 0))
       .sort((a, b) => a.distanceKm - b.distanceKm || b.exactUnits - a.exactUnits);
 
-    // 2. Fetch Eligible Individual Donors (Strictly exclude last 90-day cooldown + hide phone numbers)
+    // 2. Fetch Eligible Individual Donors (Strictly exclude last 90/120-day cooldown + hide phone numbers)
     const donorRows = await query<{
       user_id: string;
       full_name: string;
@@ -230,6 +230,7 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
       lng: number;
       is_available: boolean;
       last_donation_date: string | null;
+      sex: 'M' | 'F' | null;
       donation_count: number;
       stars_count: number;
     }>(
@@ -245,6 +246,7 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
          dp.lng,
          dp.is_available,
          dp.last_donation_date,
+         dp.sex,
          dp.donation_count,
          dp.stars_count
        FROM donor_profiles dp
@@ -278,7 +280,7 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
 
     const donors = donorRows.rows
       .filter((d) => d.user_id !== req.user?.id)
-      .filter((d) => evaluateDonorEligibility(d.last_donation_date).isEligible)
+      .filter((d) => evaluateDonorEligibility(d.last_donation_date, new Date(), restDaysFor(d.sex)).isEligible)
       .map((d) => {
         const distanceKm = haversineKm(origin.lat, origin.lng, d.lat, d.lng);
         const existingReq = requestByDonor.get(d.user_id);

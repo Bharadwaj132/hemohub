@@ -118,6 +118,7 @@ function Marketing() {
         <div className="hh-row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: 10 }}>
           <Link to="/register-donor" className="hh-btn hh-btn-dark hh-btn-caps">{t('landing.missionRegisterBtn')}</Link>
           <Link to="/request/new" className="hh-btn hh-btn-primary hh-btn-caps">{t('landing.missionFindBtn')}</Link>
+          <Link to="/search" className="hh-btn hh-btn-soft hh-btn-caps">{t('nav.search')}</Link>
         </div>
         <BloodCells />
       </section>
@@ -138,7 +139,7 @@ function Marketing() {
             <div className="hh-pm-bar">{t('landing.mockWelcome')}</div>
             <div className="hh-pm-card">
               <span>HH-20431<small>{t('landing.mockDonorId')}</small></span>
-              <span className="hh-blood-drop" style={{ width: 34, height: 38, fontSize: '0.7rem', paddingTop: 5 }}>O+</span>
+              <span className="hh-blood-drop hh-blood-drop-md">O+</span>
             </div>
             <div className="hh-pm-tiles">
               <span>{t('landing.mockRequestBlood')}</span>
@@ -152,7 +153,7 @@ function Marketing() {
               ] as const
             ).map(([g, u, s, ok]) => (
               <div className="hh-pm-req" key={g}>
-                <span className="hh-blood-drop" style={{ width: 28, height: 32, fontSize: '0.6rem', paddingTop: 4 }}>{g}</span>
+                <span className="hh-blood-drop hh-blood-drop-sm">{g}</span>
                 <span>
                   <b>{u}</b>
                   <small>{s}</small>

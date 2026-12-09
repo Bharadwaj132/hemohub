@@ -209,7 +209,7 @@ export function OrgPortalPage() {
           )}
         </div>
 
-        <div style={{ minWidth: 290 }}>
+        <div style={{ minWidth: 'min(290px, 100%)', width: '100%', maxWidth: 360 }}>
           <label className="hh-label" htmlFor="org-switcher">
             {t('org.selectOrg')}
           </label>
@@ -220,6 +220,9 @@ export function OrgPortalPage() {
             onChange={(e) => {
               setSelectedOrgId(e.target.value);
               setInvSaved(false);
+              setDonationSuccess(null);
+              setDonationError(null);
+              setCampNotifiedCount(null);
             }}
           >
             {orgs.map((o) => (
@@ -238,7 +241,13 @@ export function OrgPortalPage() {
               key={o.id}
               type="button"
               className={`hh-chip ${selectedOrgId === o.id ? 'selected' : ''}`}
-              onClick={() => setSelectedOrgId(o.id)}
+              onClick={() => {
+                setSelectedOrgId(o.id);
+                setInvSaved(false);
+                setDonationSuccess(null);
+                setDonationError(null);
+                setCampNotifiedCount(null);
+              }}
             >
               <Building2 size={14} /> {o.name}
             </button>

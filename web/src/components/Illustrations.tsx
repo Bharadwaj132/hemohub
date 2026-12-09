@@ -1,4 +1,5 @@
 /* Hand-drawn style SVG illustrations for Hemohub (original artwork). */
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 
 const RED = '#e53e3e';
@@ -55,17 +56,23 @@ export function PhoneMapArt() {
 /** Phone with a register button held in a hand (become a donor). */
 export function PhoneRegisterArt() {
   const { t } = useTranslation();
+  const clipId = useId();
   return (
     <svg viewBox="0 0 300 320" className="hh-art" aria-hidden="true">
+      <defs>
+        <clipPath id={clipId}>
+          <rect x="92" y="38" width="126" height="244" rx="12" />
+        </clipPath>
+      </defs>
       <rect x="80" y="20" width="150" height="280" rx="24" fill="#3f3f46" transform="rotate(6 155 160)" />
       <rect x="90" y="36" width="130" height="248" rx="14" fill="#fafafa" transform="rotate(6 155 160)" />
-      <g transform="rotate(6 155 160)">
+      <g transform="rotate(6 155 160)" clipPath={`url(#${clipId})`}>
         <path d="M155 80 c0 0 -18 22 -18 34 a18 18 0 0 0 36 0 c0 -12 -18 -34 -18 -34Z" fill={RED} />
-        <text x="155" y="160" textAnchor="middle" fontFamily="var(--hh-font)" fontSize="16" fill={INK}>
+        <text x="155" y="158" textAnchor="middle" fontFamily="var(--hh-font)" fontWeight="700" fontSize="17" fill={INK}>
           {t('app.name')}
         </text>
-        <rect x="104" y="210" width="102" height="34" rx="4" fill={RED} />
-        <text x="155" y="233" textAnchor="middle" fontFamily="var(--hh-font)" fontWeight="700" fontSize="15" fill="#fff">
+        <rect x="98" y="210" width="114" height="34" rx="5" fill={RED} />
+        <text x="155" y="232" textAnchor="middle" fontFamily="var(--hh-font)" fontWeight="700" fontSize="13.5" fill="#fff">
           {t('illustrations.register')}
         </text>
       </g>
@@ -104,12 +111,12 @@ export function SkylineArt() {
         [738, 140, donorLabel],
       ].map(([x, y, label]) => (
         <g key={String(x)}>
-          <rect x={Number(x) - 34} y={Number(y) - 62} width="68" height="20" rx="4" fill="#fff" stroke="#71717a" />
+          <rect x={Number(x) - 46} y={Number(y) - 62} width="92" height="20" rx="4" fill="#fff" stroke="#71717a" />
           <text x={Number(x)} y={Number(y) - 48} textAnchor="middle" fontSize="11" fontFamily="var(--hh-font)" fill={INK}>{label}</text>
           <path d={`M${x} ${Number(y) - 36} c0 0 -10 12 -10 19 a10 10 0 0 0 20 0 c0 -7 -10 -19 -10 -19Z`} fill={RED} />
         </g>
       ))}
-      <rect x="460" y="66" width="80" height="20" rx="4" fill="#fff" stroke="#71717a" />
+      <rect x="452" y="66" width="96" height="20" rx="4" fill="#fff" stroke="#71717a" />
       <text x="500" y="80" textAnchor="middle" fontSize="11" fontFamily="var(--hh-font)" fill={INK}>{t('illustrations.patient')}</text>
       <path d="M500 92 c0 0 -12 14 -12 22 a12 12 0 0 0 24 0 c0 -8 -12 -22 -12 -22Z" fill="#fff" stroke={RED} strokeWidth="2" />
       <path d="M489 116 a12 12 0 0 0 22 0Z" fill={RED} />

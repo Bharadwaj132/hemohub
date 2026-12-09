@@ -41,7 +41,9 @@ adminRouter.get('/admin/overview', async (_req, res, next) => {
       query<{ count: string }>('SELECT COUNT(*)::text AS count FROM donor_profiles'),
       query<{ count: string }>(
         `SELECT COUNT(*)::text AS count FROM donor_profiles
-         WHERE is_available = TRUE AND (last_donation_date IS NULL OR last_donation_date <= CURRENT_DATE - INTERVAL '90 days')`,
+         WHERE is_available = TRUE
+           AND (last_donation_date IS NULL OR last_donation_date <= CURRENT_DATE - CASE WHEN sex = 'F' THEN INTERVAL '120 days' ELSE INTERVAL '90 days' END)
+           AND (birth_year IS NULL OR (EXTRACT(YEAR FROM CURRENT_DATE)::int - birth_year BETWEEN 18 AND 65))`,
       ),
       query<{ status: string; count: string }>(
         'SELECT status, COUNT(*)::text AS count FROM contact_requests GROUP BY status',

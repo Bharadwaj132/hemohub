@@ -5,7 +5,7 @@ import { query, withTransaction } from '../db/pool';
 import { requireAuth } from '../middleware/auth';
 import { recordAudit } from '../services/audit';
 import { BLOOD_GROUPS, type BloodGroup } from '../services/compatibility';
-import { computeStarTier, evaluateDonorEligibility, restDaysFor } from '../services/cooldown';
+import { computeStarTier, evaluateDonorEligibility, isAgeEligible, restDaysFor } from '../services/cooldown';
 import { resolveAreaQuery, roundPrivacyCoord } from '../services/geo';
 
 export const donorRouter = Router();
@@ -103,6 +103,9 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
         res.status(400).json({ error: 'Donors must be between 18 and 65 years old.' });
         return;
       }
+    } else if (parsed.birthYear !== undefined && parsed.birthYear !== null && !isAgeEligible(parsed.birthYear)) {
+      res.status(400).json({ error: 'Donors must be between 18 and 65 years old.' });
+      return;
     }
     let lat = parsed.lat;
     let lng = parsed.lng;

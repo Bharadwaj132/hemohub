@@ -44,6 +44,7 @@ describe('Hemohub PWA UI', () => {
       ).toBeInTheDocument();
     });
     expect(document.documentElement.lang).toBe('te');
+    expect(screen.getAllByText('Hemohub').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/హీమోహబ్ రక్తానికి ఎప్పుడూ డబ్బు వసూలు చేయదు/i).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: /రక్తం అభ్యర్థించండి/i }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Request Blood/i)).not.toBeInTheDocument();

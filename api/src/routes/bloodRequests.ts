@@ -264,8 +264,8 @@ bloodRequestsRouter.post('/blood-requests', requireAuth, async (req, res, next) 
       res.status(400).json({ error: 'Verify the attendee mobile number with OTP first.' });
       return;
     }
-    const today = new Date().toISOString().slice(0, 10);
-    if (parsed.requiredDate < today) {
+    const minAllowedDate = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    if (parsed.requiredDate < minAllowedDate) {
       res.status(400).json({ error: 'Required date cannot be in the past.' });
       return;
     }

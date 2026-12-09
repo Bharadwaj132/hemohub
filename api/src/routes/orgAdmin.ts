@@ -232,8 +232,16 @@ orgAdminRouter.post(
       );
 
       // Notify eligible nearby donors within 15 km
-      const donors = await query<{ user_id: string; phone: string; lat: number; lng: number }>(
-        `SELECT dp.user_id, u.phone, dp.lat, dp.lng
+      const donors = await query<{
+        user_id: string;
+        phone: string;
+        lat: number;
+        lng: number;
+        last_donation_date: string | null;
+        birth_year: number | null;
+        sex: 'M' | 'F' | null;
+      }>(
+        `SELECT dp.user_id, u.phone, dp.lat, dp.lng, dp.last_donation_date, dp.birth_year, dp.sex
          FROM donor_profiles dp
          JOIN users u ON u.id = dp.user_id
          WHERE u.is_active = TRUE
@@ -242,19 +250,20 @@ orgAdminRouter.post(
       );
       let notifiedCount = 0;
       for (const d of donors.rows) {
-        if (haversineKm(org.lat, org.lng, d.lat, d.lng) <= 15) {
-          await dispatchNotification({
-            userId: d.user_id,
-            recipientPhone: d.phone,
-            channels: ['IN_APP'],
-            kind: 'BLOOD_CAMP',
-            title: `Blood Camp Nearby: ${parsed.title}`,
-            body: `${org.name} is hosting a camp in ${parsed.locality ?? org.locality}.`,
-            actionUrl: '/donor',
-            metadata: { campId: inserted.rows[0].id, orgId: org.id },
-          });
-          notifiedCount++;
-        }
+        if (haversineKm(org.lat, org.lng, d.lat, d.lng) > 15) continue;
+        if (!isAgeEligible(d.birth_year)) continue;
+        if (!evaluateDonorEligibility(d.last_donation_date, new Date(), restDaysFor(d.sex)).isEligible) continue;
+        await dispatchNotification({
+          userId: d.user_id,
+          recipientPhone: d.phone,
+          channels: ['IN_APP'],
+          kind: 'BLOOD_CAMP',
+          title: `Blood Camp Nearby: ${parsed.title}`,
+          body: `${org.name} is hosting a camp in ${parsed.locality ?? org.locality}.`,
+          actionUrl: '/donor',
+          metadata: { campId: inserted.rows[0].id, orgId: org.id },
+        });
+        notifiedCount++;
       }
 
       await recordAudit(req.user!.id, 'camp.created', 'blood_camp', inserted.rows[0].id, {

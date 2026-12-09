@@ -17,7 +17,7 @@ import { OtpPhoneField } from '../components/OtpPhoneField';
 import { useAuth } from '../context/useAuth';
 import { translateApiError, translateComponent } from '../i18n/format';
 
-const REQUEST_TYPE_VALUES: BloodComponent[] = ['PRBC', 'PLATELETS', 'FFP'];
+const REQUEST_TYPE_VALUES: BloodComponent[] = ['WB', 'PRBC', 'PLATELETS', 'FFP'];
 
 const MONEY_HINT = /₹|\brs\.?\s*\d|\brupees?\b|\bmoney\b|\bcash\b|\bpay(ment|ing|ed)?\b|\bpaid\b|\bupi\b|\bpaytm\b|\bg\s?pay\b/i;
 const PHONE_HINT = /(\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/;

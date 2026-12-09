@@ -115,7 +115,7 @@ export function Layout({ children }: { children: ReactNode }) {
             >
               {SUPPORTED_LANGUAGES.map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.label} · {l.nativeName}
+                  {l.nativeName}
                 </option>
               ))}
             </select>
@@ -123,7 +123,7 @@ export function Layout({ children }: { children: ReactNode }) {
             {canInstall && (
               <button
                 type="button"
-                className="hh-btn hh-btn-sm hh-btn-soft"
+                className="hh-btn hh-btn-sm hh-btn-soft hh-header-install"
                 onClick={() => void triggerInstall()}
               >
                 <Download size={15} /> {t('app.installPwa')}
@@ -230,6 +230,12 @@ export function Layout({ children }: { children: ReactNode }) {
           <NavLink to="/org" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
             <Building2 size={18} />
             <span>{t('nav.orgShort')}</span>
+          </NavLink>
+        )}
+        {isSuperAdmin && (
+          <NavLink to="/admin" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
+            <ShieldCheck size={18} />
+            <span>{t('nav.superAdmin')}</span>
           </NavLink>
         )}
       </nav>

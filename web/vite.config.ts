@@ -9,8 +9,8 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png'],
       manifest: {
+        id: '/',
         name: 'Hemohub — Blood & Donor Connect',
         short_name: 'Hemohub',
         description:
@@ -18,6 +18,7 @@ export default defineConfig({
         theme_color: '#E53E3E',
         background_color: '#FFFBFA',
         display: 'standalone',
+        orientation: 'any',
         start_url: '/',
         scope: '/',
         icons: [
@@ -41,15 +42,16 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
-            urlPattern: /\/api\/v1\/(search|camps|locations)/,
+            urlPattern: /\/api\/v1\/(search|camps|locations|blood-requests\/feed|blood-requests\/[^/]+\/public)/,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'hemohub-api-cache',
               networkTimeoutSeconds: 4,
               expiration: {
-                maxEntries: 40,
+                maxEntries: 50,
                 maxAgeSeconds: 60 * 60 * 24,
               },
             },
