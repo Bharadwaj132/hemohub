@@ -122,6 +122,8 @@ export interface DonorProfile {
   starsCount: number;
   tier: string;
   livesImpacted: number;
+  birthYear?: number | null;
+  sex?: 'M' | 'F' | null;
   eligibility: {
     isEligible: boolean;
     daysSinceLastDonation: number | null;
@@ -136,6 +138,8 @@ export interface SentContactRequest {
   donorAlias: string;
   donorName: string | null;
   donorPhone: string | null;
+  sharesPhone?: boolean;
+  bloodRequestId?: string | null;
   donorLocality: string;
   donorCity: string;
   bloodGroup: BloodGroup;
@@ -174,6 +178,7 @@ export interface ChatMessage {
   senderName: string;
   isMine: boolean;
   body: string;
+  flagged?: boolean;
   createdAt: string;
 }
 
@@ -204,4 +209,127 @@ export interface BloodCamp {
   starts_at: string;
   ends_at: string;
   description: string;
+}
+
+// ---------- Broadcast blood requests ----------
+
+export type RequestUrgency = 'NORMAL' | 'URGENT' | 'CRITICAL';
+export type BloodRequestStatus = 'OPEN' | 'FULFILLED' | 'CANCELLED' | 'EXPIRED';
+export type DonorResponseStatus = 'ALERTED' | 'ACCEPTED_SHARE' | 'ACCEPTED_PRIVATE' | 'DECLINED' | 'WITHDRAWN';
+
+export interface BloodRequest {
+  id: string;
+  requesterId: string;
+  patientName: string;
+  patientFirstName?: string;
+  patientLastName?: string;
+  attendeeFirstName?: string;
+  attendeeLastName?: string;
+  attendeePhone?: string;
+  requiredDate?: string | null;
+  bloodGroup: BloodGroup;
+  component: BloodComponent;
+  unitsNeeded: number;
+  unitsFulfilled: number;
+  urgency: RequestUrgency;
+  isSos: boolean;
+  hospitalName: string;
+  areaLabel: string;
+  notes: string;
+  status: BloodRequestStatus;
+  wave: number;
+  radiusKm: number;
+  maxWave: number;
+  canExpand: boolean;
+  lastWaveAt: string;
+  isVerified: boolean;
+  flagged: boolean;
+  flagReasons: string[];
+  expiresAt: string;
+  closedAt: string | null;
+  createdAt: string;
+  alertedCount?: number;
+  acceptedCount?: number;
+}
+
+export interface AcceptedDonor {
+  responseId: string;
+  donorId: string;
+  alias: string;
+  name: string;
+  phone: string | null;
+  sharesPhone: boolean;
+  bloodGroup: BloodGroup;
+  locality: string;
+  distanceKm: number;
+  verifiedDonor: boolean;
+  contactRequestId: string | null;
+  respondedAt: string | null;
+}
+
+export interface NearbyStock {
+  organizationId: string;
+  name: string;
+  locality: string;
+  city: string;
+  publicPhone: string;
+  distanceKm: number;
+  totalUnits: number;
+  lastUpdated: string;
+  groups: { bloodGroup: string; units: number }[];
+}
+
+export interface BloodRequestDetail {
+  request: BloodRequest;
+  counts: { alerted: number; accepted: number; declined: number; withdrawn: number };
+  acceptedDonors: AcceptedDonor[];
+  nearbyStock: NearbyStock[];
+  waveRadiiKm: number[];
+  alerted?: number;
+  centresAlerted?: number;
+}
+
+export interface FeedItem {
+  id: string;
+  bloodGroup: BloodGroup;
+  component: BloodComponent;
+  unitsNeeded: number;
+  unitsFulfilled: number;
+  urgency: RequestUrgency;
+  isSos: boolean;
+  hospitalName: string;
+  areaLabel: string;
+  isVerified: boolean;
+  requiredDate: string | null;
+  distanceKm: number;
+  createdAt: string;
+  isMine: boolean;
+  myStatus: DonorResponseStatus | null;
+  canHelp: boolean | null;
+}
+
+export interface DonorAlert {
+  responseId: string;
+  responseStatus: DonorResponseStatus;
+  distanceKm: number;
+  contactRequestId: string | null;
+  alertedAt: string;
+  requesterName: string;
+  request: BloodRequest;
+}
+
+export const COMPONENT_LABELS: Record<BloodComponent, string> = {
+  WB: 'Whole blood',
+  PRBC: 'RBC',
+  FFP: 'Plasma',
+  PLATELETS: 'Platelets',
+};
+
+export function timeAgo(iso: string): string {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} h ago`;
+  return `${Math.round(hrs / 24)} d ago`;
 }

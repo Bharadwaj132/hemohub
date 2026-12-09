@@ -191,7 +191,7 @@ export function SearchPage() {
             <Building2 size={14} /> Blood Bank
           </span>
           {bank.source === 'eraktkosh_mock' && (
-            <span className="hh-badge hh-badge-info">e-RaktKosh Synced</span>
+            <span className="hh-badge hh-badge-info">Synced Stock</span>
           )}
           {bank.isVerified && (
             <span className="hh-badge hh-badge-success">

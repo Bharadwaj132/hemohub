@@ -5,6 +5,7 @@ import { env } from './config/env';
 import { query } from './db/pool';
 import { adminRouter } from './routes/admin';
 import { authRouter } from './routes/auth';
+import { bloodRequestsRouter } from './routes/bloodRequests';
 import { donorRouter } from './routes/donor';
 import { notificationsRouter } from './routes/notifications';
 import { orgAdminRouter } from './routes/orgAdmin';
@@ -51,6 +52,7 @@ export function createApp() {
   app.use('/api/v1', searchRouter);
   app.use('/api/v1', donorRouter);
   app.use('/api/v1', requestsRouter);
+  app.use('/api/v1', bloodRequestsRouter);
   app.use('/api/v1', orgAdminRouter);
   app.use('/api/v1', adminRouter);
   app.use('/api/v1', notificationsRouter);

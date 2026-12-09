@@ -132,7 +132,7 @@ export function LoginPage() {
               <div className="hh-alert hh-alert-success hh-between" role="status">
                 <div>
                   <strong>{t('auth.demoOtpLabel')}:</strong>{' '}
-                  <span style={{ fontSize: '1.15rem', letterSpacing: 2, fontWeight: 800 }}>
+                  <span style={{ fontSize: '1.15rem', letterSpacing: 2, fontWeight: 700 }}>
                     {devOtp}
                   </span>
                 </div>

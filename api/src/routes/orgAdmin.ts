@@ -7,6 +7,9 @@ import { BLOOD_GROUPS, COMPONENTS } from '../services/compatibility';
 import { computeStarTier } from '../services/cooldown';
 import { haversineKm } from '../services/geo';
 import { dispatchNotification } from '../services/notifications';
+import { getCompatibleGroups, type BloodGroup } from '../services/compatibility';
+import { evaluateDonorEligibility, isAgeEligible, restDaysFor } from '../services/cooldown';
+import { loadRequest, WEEKLY_ALERT_CAP } from '../services/matching';
 
 export const orgAdminRouter = Router();
 
@@ -289,6 +292,7 @@ orgAdminRouter.post(
             newDonationCount: number;
             starsCount: number;
             donatedAt: string;
+            linkedRequest: { id: string; requester_id: string; units_fulfilled: number; units_needed: number; blood_group: string } | null;
           } = await withTransaction(async (client) => {
         const passRes = await client.query<{
           id: string;
@@ -352,12 +356,26 @@ orgAdminRouter.post(
           [todayIso, newCount, newTier.stars, pass.donor_id],
         );
 
+        let linkedRequest: { id: string; requester_id: string; units_fulfilled: number; units_needed: number; blood_group: string } | null = null;
         if (pass.contact_request_id) {
           await client.query(
             `UPDATE contact_requests SET status = 'COMPLETED', updated_at = NOW()
              WHERE id = $1 AND status = 'APPROVED'`,
             [pass.contact_request_id],
           );
+          // Donation counts toward the blood request it came from ("1 of 2 units").
+          const br = await client.query<{ id: string; requester_id: string; units_fulfilled: number; units_needed: number; blood_group: string }>(
+            `UPDATE blood_requests br
+             SET units_fulfilled = br.units_fulfilled + 1,
+                 status = CASE WHEN br.units_fulfilled + 1 >= br.units_needed AND br.status = 'OPEN' THEN 'FULFILLED' ELSE br.status END,
+                 closed_at = CASE WHEN br.units_fulfilled + 1 >= br.units_needed AND br.status = 'OPEN' THEN NOW() ELSE br.closed_at END,
+                 updated_at = NOW()
+             FROM contact_requests cr
+             WHERE cr.id = $1 AND cr.blood_request_id = br.id
+             RETURNING br.id, br.requester_id, br.units_fulfilled, br.units_needed, br.blood_group`,
+            [pass.contact_request_id],
+          );
+          linkedRequest = br.rows[0] ?? null;
         }
 
         if (parsed.addToInventory) {
@@ -380,6 +398,7 @@ orgAdminRouter.post(
           newDonationCount: newCount,
           starsCount: newTier.stars,
           donatedAt: todayIso,
+          linkedRequest,
         };
       });
 
@@ -404,10 +423,203 @@ orgAdminRouter.post(
         metadata: { donationId: result.donationId },
       });
 
+      if (result.linkedRequest) {
+        const lr = result.linkedRequest;
+        await dispatchNotification({
+          userId: lr.requester_id,
+          channels: ['IN_APP', 'SMS_SIM'],
+          kind: 'BLOOD_REQUEST_PROGRESS',
+          title: `${lr.units_fulfilled} of ${lr.units_needed} units donated`,
+          body:
+            lr.units_fulfilled >= lr.units_needed
+              ? `Your ${lr.blood_group} request is fulfilled. The blood centre has recorded every unit.`
+              : `A donor just donated at the blood centre for your ${lr.blood_group} request.`,
+          actionUrl: `/requests/${lr.id}`,
+          metadata: { bloodRequestId: lr.id },
+        });
+      }
+
       res.status(201).json(result);
     } catch (err) {
       if (err instanceof z.ZodError) {
         res.status(400).json({ error: err.errors[0]?.message ?? 'Invalid pass input' });
+        return;
+      }
+      next(err);
+    }
+  },
+);
+
+// ---------- Blood requests: verify, and low-stock donor appeals ----------
+
+orgAdminRouter.get(
+  '/org-admin/organizations/:orgId/blood-requests',
+  requireAuth,
+  requireOrgAdmin,
+  async (req, res, next) => {
+    try {
+      const orgRes = await query<{ lat: number; lng: number }>('SELECT lat, lng FROM organizations WHERE id = $1', [
+        req.params.orgId,
+      ]);
+      const org = orgRes.rows[0];
+      if (!org) {
+        res.status(404).json({ error: 'Organization not found.' });
+        return;
+      }
+      const rows = await query<{
+        id: string;
+        blood_group: string;
+        component: string;
+        units_needed: number;
+        units_fulfilled: number;
+        urgency: string;
+        is_sos: boolean;
+        hospital_name: string;
+        area_label: string;
+        notes: string;
+        patient_name: string;
+        is_verified: boolean;
+        flagged: boolean;
+        flag_reasons: string[];
+        wave: number;
+        lat: number;
+        lng: number;
+        created_at: string;
+        accepted: number;
+      }>(
+        `SELECT br.id, br.blood_group, br.component, br.units_needed, br.units_fulfilled, br.urgency, br.is_sos,
+                br.hospital_name, br.area_label, br.notes, br.patient_name, br.is_verified, br.flagged, br.flag_reasons,
+                br.wave, br.lat, br.lng, br.created_at,
+                (SELECT COUNT(*)::int FROM blood_request_responses x
+                  WHERE x.request_id = br.id AND x.status IN ('ACCEPTED_SHARE','ACCEPTED_PRIVATE')) AS accepted
+         FROM blood_requests br
+         WHERE br.status = 'OPEN'
+         ORDER BY br.is_sos DESC, br.is_verified ASC, br.created_at DESC`,
+      );
+      res.json({
+        requests: rows.rows
+          .map((r) => ({
+            id: r.id,
+            bloodGroup: r.blood_group,
+            component: r.component,
+            unitsNeeded: r.units_needed,
+            unitsFulfilled: r.units_fulfilled,
+            urgency: r.urgency,
+            isSos: r.is_sos,
+            hospitalName: r.hospital_name,
+            areaLabel: r.area_label,
+            notes: r.notes,
+            patientName: r.patient_name,
+            isVerified: r.is_verified,
+            flagged: r.flagged,
+            flagReasons: r.flag_reasons,
+            wave: r.wave,
+            acceptedCount: r.accepted,
+            distanceKm: haversineKm(org.lat, org.lng, r.lat, r.lng),
+            createdAt: r.created_at,
+          }))
+          .filter((r) => r.distanceKm <= 40)
+          .sort((a, b) => a.distanceKm - b.distanceKm),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+orgAdminRouter.post(
+  '/org-admin/organizations/:orgId/blood-requests/:requestId/verify',
+  requireAuth,
+  requireOrgAdmin,
+  async (req, res, next) => {
+    try {
+      const r = await loadRequest(String(req.params.requestId));
+      if (!r || r.status !== 'OPEN') {
+        res.status(404).json({ error: 'Open request not found.' });
+        return;
+      }
+      await query(
+        `UPDATE blood_requests SET is_verified = TRUE, verified_by_org = $1, verified_at = NOW(), updated_at = NOW() WHERE id = $2`,
+        [req.params.orgId, r.id],
+      );
+      await recordAudit(req.user!.id, 'blood_request.verified', 'blood_request', r.id, { organizationId: req.params.orgId });
+      await dispatchNotification({
+        userId: r.requester_id,
+        channels: ['IN_APP'],
+        kind: 'BLOOD_REQUEST_VERIFIED',
+        title: 'Your request is verified by a blood centre',
+        body: 'Hemohub can now widen the donor search up to 40 km if needed.',
+        actionUrl: `/requests/${r.id}`,
+        metadata: { bloodRequestId: r.id },
+      });
+      res.json({ verified: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+orgAdminRouter.post(
+  '/org-admin/organizations/:orgId/appeal',
+  requireAuth,
+  requireOrgAdmin,
+  async (req, res, next) => {
+    try {
+      const body = z
+        .object({ bloodGroup: z.enum(BLOOD_GROUPS), radiusKm: z.number().min(1).max(40).default(10) })
+        .parse(req.body);
+      const orgRes = await query<{ id: string; name: string; locality: string; lat: number; lng: number }>(
+        'SELECT id, name, locality, lat, lng FROM organizations WHERE id = $1',
+        [req.params.orgId],
+      );
+      const org = orgRes.rows[0];
+      if (!org) {
+        res.status(404).json({ error: 'Organization not found.' });
+        return;
+      }
+      // Donors whose blood can top up this group's stock.
+      const donorGroups = getCompatibleGroups(body.bloodGroup as BloodGroup, 'WB', true);
+      const donors = await query<{
+        user_id: string;
+        phone: string;
+        lat: number;
+        lng: number;
+        last_donation_date: string | null;
+        birth_year: number | null;
+        sex: 'M' | 'F' | null;
+        recent: number;
+      }>(
+        `SELECT dp.user_id, u.phone, dp.lat, dp.lng, dp.last_donation_date, dp.birth_year, dp.sex,
+                (SELECT COUNT(*)::int FROM blood_request_responses x
+                  WHERE x.donor_id = dp.user_id AND x.self_initiated = FALSE
+                    AND x.created_at > NOW() - INTERVAL '7 days') AS recent
+         FROM donor_profiles dp JOIN users u ON u.id = dp.user_id
+         WHERE u.is_active = TRUE AND dp.is_available = TRUE AND dp.blood_group = ANY($1::text[])`,
+        [donorGroups],
+      );
+      let notified = 0;
+      for (const d of donors.rows) {
+        if (haversineKm(org.lat, org.lng, d.lat, d.lng) > body.radiusKm) continue;
+        if (d.recent >= WEEKLY_ALERT_CAP) continue;
+        if (!isAgeEligible(d.birth_year)) continue;
+        if (!evaluateDonorEligibility(d.last_donation_date, new Date(), restDaysFor(d.sex)).isEligible) continue;
+        await dispatchNotification({
+          userId: d.user_id,
+          recipientPhone: d.phone,
+          channels: ['IN_APP', 'SMS_SIM'],
+          kind: 'STOCK_APPEAL',
+          title: `${org.name} is low on ${body.bloodGroup}`,
+          body: `You are eligible to donate. Visit ${org.locality} and show your QR pass at the centre.`,
+          actionUrl: '/donor',
+          metadata: { organizationId: org.id, bloodGroup: body.bloodGroup },
+        });
+        notified++;
+      }
+      await recordAudit(req.user!.id, 'stock.appeal', 'organization', org.id, { bloodGroup: body.bloodGroup, notified });
+      res.json({ notified });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ error: err.errors[0]?.message ?? 'Invalid appeal' });
         return;
       }
       next(err);

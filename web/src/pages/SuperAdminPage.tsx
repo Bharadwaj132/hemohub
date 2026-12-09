@@ -1,3 +1,4 @@
+import { SafetyPanel } from '../components/SafetyPanel';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, CheckCircle2, PlusCircle, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
@@ -146,20 +147,22 @@ export function SuperAdminPage() {
         <div className="hh-grid-3">
           <div className="hh-card-tinted">
             <div className="hh-muted" style={{ fontSize: '0.84rem' }}>Active Blood Banks / Orgs</div>
-            <div style={{ fontSize: '1.7rem', fontWeight: 800 }}>{m.organizations}</div>
+            <div style={{ fontSize: '1.7rem', fontWeight: 700 }}>{m.organizations}</div>
           </div>
           <div className="hh-card-tinted">
             <div className="hh-muted" style={{ fontSize: '0.84rem' }}>Total Inventory Units</div>
-            <div style={{ fontSize: '1.7rem', fontWeight: 800 }}>{m.totalInventoryUnits}</div>
+            <div style={{ fontSize: '1.7rem', fontWeight: 700 }}>{m.totalInventoryUnits}</div>
           </div>
           <div className="hh-card-tinted">
             <div className="hh-muted" style={{ fontSize: '0.84rem' }}>Eligible Donors / Total</div>
-            <div style={{ fontSize: '1.7rem', fontWeight: 800 }}>
+            <div style={{ fontSize: '1.7rem', fontWeight: 700 }}>
               {m.eligibleAvailableDonors} / {m.totalDonors}
             </div>
           </div>
         </div>
       )}
+
+      <SafetyPanel />
 
       <div className="hh-grid-2" style={{ alignItems: 'start' }}>
         <section className="hh-card hh-stack">

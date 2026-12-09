@@ -508,7 +508,7 @@ export async function seedDatabase(): Promise<void> {
       );
     }
 
-    // 2. Organizations + Inventory (Mock e-RaktKosh)
+    // 2. Organizations + Inventory (mock synced stock)
     for (let idx = 0; idx < ORGANIZATIONS.length; idx++) {
       const org = ORGANIZATIONS[idx];
       await client.query(

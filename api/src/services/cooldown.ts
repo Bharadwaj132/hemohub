@@ -1,4 +1,19 @@
 export const COOLDOWN_DAYS = 90;
+export const COOLDOWN_DAYS_FEMALE = 120;
+export const MIN_DONOR_AGE = 18;
+export const MAX_DONOR_AGE = 65;
+
+/** Whole-blood rest period: 90 days for men, 120 days for women (90 when unknown). */
+export function restDaysFor(sex: 'M' | 'F' | null | undefined): number {
+  return sex === 'F' ? COOLDOWN_DAYS_FEMALE : COOLDOWN_DAYS;
+}
+
+/** Age gate 18–65. Unknown birth year is not blocked; the blood centre confirms at donation. */
+export function isAgeEligible(birthYear: number | null | undefined, referenceDate: Date = new Date()): boolean {
+  if (!birthYear) return true;
+  const age = referenceDate.getUTCFullYear() - birthYear;
+  return age >= MIN_DONOR_AGE && age <= MAX_DONOR_AGE;
+}
 
 export interface EligibilityStatus {
   isEligible: boolean;
@@ -32,6 +47,7 @@ function formatUtcIsoDate(date: Date): string {
 export function evaluateDonorEligibility(
   lastDonationDate: string | Date | null | undefined,
   referenceDate: Date = new Date(),
+  cooldownDays: number = COOLDOWN_DAYS,
 ): EligibilityStatus {
   if (!lastDonationDate) {
     return {
@@ -45,11 +61,11 @@ export function evaluateDonorEligibility(
   const last = parseIsoDateUtc(lastDonationDate);
   const today = parseIsoDateUtc(referenceDate);
   const diffDays = Math.floor((today.getTime() - last.getTime()) / (24 * 60 * 60 * 1000));
-  const next = new Date(last.getTime() + COOLDOWN_DAYS * 24 * 60 * 60 * 1000);
-  const remaining = Math.max(0, COOLDOWN_DAYS - diffDays);
+  const next = new Date(last.getTime() + cooldownDays * 24 * 60 * 60 * 1000);
+  const remaining = Math.max(0, cooldownDays - diffDays);
 
   return {
-    isEligible: diffDays >= COOLDOWN_DAYS,
+    isEligible: diffDays >= cooldownDays,
     daysSinceLastDonation: diffDays,
     daysRemaining: remaining,
     nextEligibleDate: formatUtcIsoDate(next),

@@ -1,3 +1,4 @@
+import { OrgRequestsPanel } from '../components/OrgRequestsPanel';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, Calendar, Camera, Minus, Plus, QrCode, Save } from 'lucide-react';
 import QrScanner from 'qr-scanner';
@@ -245,6 +246,8 @@ export function OrgPortalPage() {
           ))}
         </div>
       )}
+
+      {selectedOrgId && <OrgRequestsPanel orgId={selectedOrgId} />}
 
       <section className="hh-card hh-stack">
         <div className="hh-between">

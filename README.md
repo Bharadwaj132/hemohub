@@ -1,6 +1,6 @@
 # Hemohub
 
-Privacy-first blood donation and smart donor-matching Progressive Web App (PWA), combining blood bank inventory (mocking e-RaktKosh) with consent-protected individual donor discovery.
+Privacy-first blood donation and smart donor-matching Progressive Web App (PWA), combining blood bank inventory (mock synced stock) with consent-protected individual donor discovery.
 
 ## Quick Start (Docker Compose)
 

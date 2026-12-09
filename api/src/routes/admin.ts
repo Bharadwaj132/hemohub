@@ -313,3 +313,93 @@ adminRouter.delete('/admin/organizations/:id/admins/:userId', async (req, res, n
     next(err);
   }
 });
+
+// ---------- Trust & safety: reports and flagged requests ----------
+
+adminRouter.get('/admin/safety', async (_req, res, next) => {
+  try {
+    const [reports, flagged] = await Promise.all([
+      query<{
+        id: string;
+        reason: string;
+        details: string;
+        status: string;
+        created_at: string;
+        reporter_name: string;
+        reported_name: string;
+        reported_phone: string;
+        reported_user_id: string;
+        report_count: number;
+      }>(
+        `SELECT r.id, r.reason, r.details, r.status, r.created_at, r.reported_user_id,
+                a.full_name AS reporter_name, b.full_name AS reported_name, b.phone AS reported_phone,
+                (SELECT COUNT(*)::int FROM user_reports x WHERE x.reported_user_id = r.reported_user_id) AS report_count
+         FROM user_reports r
+         JOIN users a ON a.id = r.reporter_id
+         JOIN users b ON b.id = r.reported_user_id
+         ORDER BY (r.status = 'OPEN') DESC, r.created_at DESC
+         LIMIT 100`,
+      ),
+      query<{
+        id: string;
+        blood_group: string;
+        hospital_name: string;
+        notes: string;
+        flag_reasons: string[];
+        is_verified: boolean;
+        status: string;
+        created_at: string;
+      }>(
+        `SELECT id, blood_group, hospital_name, notes, flag_reasons, is_verified, status, created_at
+         FROM blood_requests WHERE flagged = TRUE ORDER BY created_at DESC LIMIT 50`,
+      ),
+    ]);
+    res.json({
+      reports: reports.rows.map((r) => ({
+        id: r.id,
+        reason: r.reason,
+        details: r.details,
+        status: r.status,
+        createdAt: r.created_at,
+        reporterName: r.reporter_name || 'User',
+        reportedUserId: r.reported_user_id,
+        reportedName: r.reported_name || 'User',
+        reportedPhone: r.reported_phone,
+        reportCount: r.report_count,
+      })),
+      flaggedRequests: flagged.rows.map((f) => ({
+        id: f.id,
+        bloodGroup: f.blood_group,
+        hospitalName: f.hospital_name,
+        notes: f.notes,
+        flagReasons: f.flag_reasons,
+        isVerified: f.is_verified,
+        status: f.status,
+        createdAt: f.created_at,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/admin/reports/:id/resolve', async (req, res, next) => {
+  try {
+    const body = z.object({ suspendUser: z.boolean().default(false) }).parse(req.body ?? {});
+    const r = await query<{ reported_user_id: string }>(
+      `UPDATE user_reports SET status = 'RESOLVED' WHERE id = $1 RETURNING reported_user_id`,
+      [req.params.id],
+    );
+    if (!r.rows[0]) {
+      res.status(404).json({ error: 'Report not found.' });
+      return;
+    }
+    if (body.suspendUser) {
+      await query(`UPDATE users SET is_active = FALSE, updated_at = NOW() WHERE id = $1`, [r.rows[0].reported_user_id]);
+    }
+    await recordAudit(req.user!.id, body.suspendUser ? 'user.suspended' : 'report.resolved', 'user_report', String(req.params.id));
+    res.json({ resolved: true, suspended: body.suspendUser });
+  } catch (err) {
+    next(err);
+  }
+});

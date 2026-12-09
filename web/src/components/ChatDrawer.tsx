@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageCircle, Send, X } from 'lucide-react';
+import { AlertTriangle, MessageCircle, Send, ShieldAlert, X } from 'lucide-react';
 import { useState } from 'react';
 import { apiFetch } from '../api/client';
 import type { ChatMessage } from '../api/types';
@@ -63,6 +63,11 @@ export function ChatDrawer({ requestId, title, onClose }: ChatDrawerProps) {
           </button>
         </div>
 
+        <div className="hh-alert hh-alert-warning" style={{ padding: '8px 12px', fontSize: '0.82rem' }}>
+          <ShieldAlert size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+          <span>Blood is never sold. Never pay anyone — report requests for money.</span>
+        </div>
+
         <div
           style={{
             flex: 1,
@@ -98,6 +103,20 @@ export function ChatDrawer({ requestId, title, onClose }: ChatDrawerProps) {
                   {m.isMine ? 'You' : m.senderName}
                 </div>
                 <div style={{ fontSize: '0.92rem' }}>{m.body}</div>
+                {m.flagged && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      fontSize: '0.74rem',
+                      display: 'flex',
+                      gap: 4,
+                      alignItems: 'center',
+                      color: m.isMine ? '#fff' : 'var(--hh-warning-text)',
+                    }}
+                  >
+                    <AlertTriangle size={12} /> Mentions money — never pay for blood
+                  </div>
+                )}
               </div>
             ))
           )}

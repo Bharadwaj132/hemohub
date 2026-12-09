@@ -5,7 +5,7 @@ import { query, withTransaction } from '../db/pool';
 import { requireAuth } from '../middleware/auth';
 import { recordAudit } from '../services/audit';
 import { BLOOD_GROUPS, type BloodGroup } from '../services/compatibility';
-import { computeStarTier, evaluateDonorEligibility } from '../services/cooldown';
+import { computeStarTier, evaluateDonorEligibility, restDaysFor } from '../services/cooldown';
 import { resolveAreaQuery, roundPrivacyCoord } from '../services/geo';
 
 export const donorRouter = Router();
@@ -19,6 +19,12 @@ const DonorProfileSchema = z.object({
   lng: z.number().min(-180).max(180).optional(),
   isAvailable: z.boolean().optional(),
   lastDonationDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  birthYear: z.number().int().min(1900).max(2100).nullable().optional(),
+  sex: z.enum(['M', 'F']).nullable().optional(),
+  firstName: z.string().trim().min(1).max(50).optional(),
+  lastName: z.string().trim().min(1).max(50).optional(),
+  email: z.string().trim().email('Enter a valid email').max(120).or(z.literal('')).optional(),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 
 donorRouter.get('/donor/profile', requireAuth, async (req, res, next) => {
@@ -36,10 +42,16 @@ donorRouter.get('/donor/profile', requireAuth, async (req, res, next) => {
       donation_count: number;
       stars_count: number;
       updated_at: string;
+      birth_year: number | null;
+      sex: 'M' | 'F' | null;
+      date_of_birth: string | null;
+      email: string;
+      full_name: string;
     }>(
-      `SELECT user_id, blood_group, locality, city, state, lat, lng,
-              is_available, last_donation_date, donation_count, stars_count, updated_at
-       FROM donor_profiles WHERE user_id = $1`,
+      `SELECT dp.user_id, dp.blood_group, dp.locality, dp.city, dp.state, dp.lat, dp.lng,
+              dp.is_available, dp.last_donation_date, dp.donation_count, dp.stars_count, dp.updated_at,
+              dp.birth_year, dp.sex, dp.date_of_birth, u.email, u.full_name
+       FROM donor_profiles dp JOIN users u ON u.id = dp.user_id WHERE dp.user_id = $1`,
       [req.user!.id],
     );
 
@@ -49,11 +61,16 @@ donorRouter.get('/donor/profile', requireAuth, async (req, res, next) => {
       return;
     }
 
-    const eligibility = evaluateDonorEligibility(row.last_donation_date);
+    const eligibility = evaluateDonorEligibility(row.last_donation_date, new Date(), restDaysFor(row.sex));
     const tier = computeStarTier(row.donation_count);
     res.json({
       profile: {
         userId: row.user_id,
+        birthYear: row.birth_year,
+        sex: row.sex,
+        dateOfBirth: row.date_of_birth ? String(row.date_of_birth).slice(0, 10) : null,
+        email: row.email,
+        fullName: row.full_name,
         bloodGroup: row.blood_group,
         locality: row.locality,
         city: row.city,
@@ -78,6 +95,15 @@ donorRouter.get('/donor/profile', requireAuth, async (req, res, next) => {
 donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
   try {
     const parsed = DonorProfileSchema.parse(req.body);
+    if (parsed.dateOfBirth) {
+      // Date of birth sets the birth year used for the 18–65 age check.
+      parsed.birthYear = Number(parsed.dateOfBirth.slice(0, 4));
+      const age = (Date.now() - new Date(parsed.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000);
+      if (age < 18 || age > 65) {
+        res.status(400).json({ error: 'Donors must be between 18 and 65 years old.' });
+        return;
+      }
+    }
     let lat = parsed.lat;
     let lng = parsed.lng;
     let city = parsed.city ?? 'Hyderabad';
@@ -108,6 +134,16 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
         [req.user!.id],
       );
 
+      if (parsed.firstName || parsed.lastName) {
+        await client.query('UPDATE users SET full_name = $1, updated_at = NOW() WHERE id = $2', [
+          `${parsed.firstName ?? ''} ${parsed.lastName ?? ''}`.trim(),
+          req.user!.id,
+        ]);
+      }
+      if (parsed.email !== undefined) {
+        await client.query('UPDATE users SET email = $1, updated_at = NOW() WHERE id = $2', [parsed.email, req.user!.id]);
+      }
+
       const existing = await client.query<{ donation_count: number; stars_count: number }>(
         'SELECT donation_count, stars_count FROM donor_profiles WHERE user_id = $1',
         [req.user!.id],
@@ -125,12 +161,16 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
         last_donation_date: string | null;
         donation_count: number;
         stars_count: number;
+        birth_year: number | null;
+        sex: 'M' | 'F' | null;
       }>(
         `INSERT INTO donor_profiles (
           user_id, blood_group, locality, city, state, lat, lng,
-          is_available, last_donation_date, donation_count, stars_count
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+          is_available, last_donation_date, donation_count, stars_count, birth_year, sex
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$14)
         ON CONFLICT (user_id) DO UPDATE SET
+          birth_year = CASE WHEN $15::boolean THEN EXCLUDED.birth_year ELSE donor_profiles.birth_year END,
+          sex = CASE WHEN $16::boolean THEN EXCLUDED.sex ELSE donor_profiles.sex END,
           blood_group = EXCLUDED.blood_group,
           locality = EXCLUDED.locality,
           city = EXCLUDED.city,
@@ -141,7 +181,7 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
           last_donation_date = CASE WHEN $12::boolean THEN $9::date ELSE donor_profiles.last_donation_date END,
           updated_at = NOW()
         RETURNING user_id, blood_group, locality, city, state, lat, lng,
-                  is_available, last_donation_date, donation_count, stars_count`,
+                  is_available, last_donation_date, donation_count, stars_count, birth_year, sex`,
         [
           req.user!.id,
           parsed.bloodGroup,
@@ -155,8 +195,18 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
           existing.rows[0]?.donation_count ?? 0,
           existing.rows[0]?.stars_count ?? 0,
           parsed.lastDonationDate !== undefined,
+          parsed.birthYear ?? null,
+          parsed.sex ?? null,
+          parsed.birthYear !== undefined,
+          parsed.sex !== undefined,
         ],
       );
+      if (parsed.dateOfBirth !== undefined) {
+        await client.query('UPDATE donor_profiles SET date_of_birth = $1 WHERE user_id = $2', [
+          parsed.dateOfBirth,
+          req.user!.id,
+        ]);
+      }
       return upsert.rows[0];
     });
 
@@ -165,11 +215,13 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
       locality: saved.locality,
     });
 
-    const eligibility = evaluateDonorEligibility(saved.last_donation_date);
+    const eligibility = evaluateDonorEligibility(saved.last_donation_date, new Date(), restDaysFor(saved.sex));
     const tier = computeStarTier(saved.donation_count);
     res.json({
       profile: {
         userId: saved.user_id,
+        birthYear: saved.birth_year,
+        sex: saved.sex,
         bloodGroup: saved.blood_group,
         locality: saved.locality,
         city: saved.city,
@@ -197,11 +249,11 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
 donorRouter.patch('/donor/availability', requireAuth, async (req, res, next) => {
   try {
     const body = z.object({ isAvailable: z.boolean() }).parse(req.body);
-    const result = await query<{ is_available: boolean; last_donation_date: string | null }>(
+    const result = await query<{ is_available: boolean; last_donation_date: string | null; sex: 'M' | 'F' | null }>(
       `UPDATE donor_profiles
        SET is_available = $1, updated_at = NOW()
        WHERE user_id = $2
-       RETURNING is_available, last_donation_date`,
+       RETURNING is_available, last_donation_date, sex`,
       [body.isAvailable, req.user!.id],
     );
     if (!result.rows[0]) {
@@ -210,7 +262,7 @@ donorRouter.patch('/donor/availability', requireAuth, async (req, res, next) => 
     }
     res.json({
       isAvailable: result.rows[0].is_available,
-      eligibility: evaluateDonorEligibility(result.rows[0].last_donation_date),
+      eligibility: evaluateDonorEligibility(result.rows[0].last_donation_date, new Date(), restDaysFor(result.rows[0].sex)),
     });
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -227,8 +279,9 @@ donorRouter.get('/donor/history', requireAuth, async (req, res, next) => {
       donation_count: number;
       stars_count: number;
       last_donation_date: string | null;
+      sex: 'M' | 'F' | null;
     }>(
-      `SELECT donation_count, stars_count, last_donation_date
+      `SELECT donation_count, stars_count, last_donation_date, sex
        FROM donor_profiles WHERE user_id = $1`,
       [req.user!.id],
     );
@@ -262,7 +315,7 @@ donorRouter.get('/donor/history', requireAuth, async (req, res, next) => {
     const profile = profileRes.rows[0];
     const donationCount = profile?.donation_count ?? recordsRes.rows.length;
     const tier = computeStarTier(donationCount);
-    const eligibility = evaluateDonorEligibility(profile?.last_donation_date ?? null);
+    const eligibility = evaluateDonorEligibility(profile?.last_donation_date ?? null, new Date(), restDaysFor(profile?.sex));
 
     res.json({
       donationCount,
@@ -282,18 +335,18 @@ donorRouter.get('/donor/history', requireAuth, async (req, res, next) => {
 
 donorRouter.post('/donor/pass', requireAuth, async (req, res, next) => {
   try {
-    const profileRes = await query<{ blood_group: string; last_donation_date: string | null }>(
-      'SELECT blood_group, last_donation_date FROM donor_profiles WHERE user_id = $1',
+    const profileRes = await query<{ blood_group: string; last_donation_date: string | null; sex: 'M' | 'F' | null }>(
+      'SELECT blood_group, last_donation_date, sex FROM donor_profiles WHERE user_id = $1',
       [req.user!.id],
     );
     if (!profileRes.rows[0]) {
       res.status(400).json({ error: 'Create your donor profile first to generate a QR pass.' });
       return;
     }
-    const eligibility = evaluateDonorEligibility(profileRes.rows[0].last_donation_date);
+    const eligibility = evaluateDonorEligibility(profileRes.rows[0].last_donation_date, new Date(), restDaysFor(profileRes.rows[0].sex));
     if (!eligibility.isEligible) {
       res.status(409).json({
-        error: `Donor is currently in the 90-day cooldown period (${eligibility.daysRemaining} days remaining until ${eligibility.nextEligibleDate}).`,
+        error: `Donor is currently in the rest period (${eligibility.daysRemaining} days remaining until ${eligibility.nextEligibleDate}).`,
       });
       return;
     }

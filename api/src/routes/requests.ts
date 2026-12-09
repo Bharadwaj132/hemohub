@@ -8,6 +8,7 @@ import { BLOOD_GROUPS } from '../services/compatibility';
 import { evaluateDonorEligibility } from '../services/cooldown';
 import { dispatchNotification } from '../services/notifications';
 import { maskDonorAlias, maskPhone } from '../services/phones';
+import { detectFlags } from '../services/safety';
 import { pushToUser } from '../ws/hub';
 
 export const requestsRouter = Router();
@@ -285,9 +286,13 @@ requestsRouter.get('/requests/sent', requireAuth, async (req, res, next) => {
       responded_at: string | null;
       expires_at: string;
       created_at: string;
+      share_phone: boolean;
+      blood_request_id: string | null;
     }>(
       `SELECT
          cr.id,
+         cr.share_phone,
+         cr.blood_request_id,
          cr.donor_id,
          u.full_name AS donor_name,
          u.phone AS donor_phone,
@@ -318,7 +323,9 @@ requestsRouter.get('/requests/sent', requireAuth, async (req, res, next) => {
         donorId: r.donor_id,
         donorAlias: maskDonorAlias(r.donor_id, r.donor_name),
         donorName: unlocked ? r.donor_name || 'Verified Donor' : null,
-        donorPhone: unlocked ? r.donor_phone : null,
+        donorPhone: unlocked && r.share_phone ? r.donor_phone : null,
+        sharesPhone: r.share_phone,
+        bloodRequestId: r.blood_request_id,
         donorLocality: r.donor_locality,
         donorCity: r.donor_city,
         bloodGroup: r.blood_group,
@@ -549,9 +556,10 @@ requestsRouter.get('/requests/:id/messages', requireAuth, async (req, res, next)
       sender_id: string;
       sender_name: string;
       body: string;
+      flagged: boolean;
       created_at: string;
     }>(
-      `SELECT m.id, m.sender_id, u.full_name AS sender_name, m.body, m.created_at
+      `SELECT m.id, m.sender_id, u.full_name AS sender_name, m.body, m.flagged, m.created_at
        FROM chat_messages m
        JOIN users u ON u.id = m.sender_id
        WHERE m.contact_request_id = $1
@@ -566,6 +574,7 @@ requestsRouter.get('/requests/:id/messages', requireAuth, async (req, res, next)
         senderName: m.sender_name || (m.sender_id === cr.donor_id ? 'Donor' : 'Seeker'),
         isMine: m.sender_id === req.user!.id,
         body: m.body,
+        flagged: m.flagged,
         createdAt: m.created_at,
       })),
     });
@@ -595,11 +604,12 @@ requestsRouter.post('/requests/:id/messages', requireAuth, async (req, res, next
       return;
     }
 
+    const flagged = detectFlags(parsed.body).includes('MONEY_MENTION');
     const inserted = await query<{ id: string; created_at: string }>(
-      `INSERT INTO chat_messages (contact_request_id, sender_id, body)
-       VALUES ($1, $2, $3)
+      `INSERT INTO chat_messages (contact_request_id, sender_id, body, flagged)
+       VALUES ($1, $2, $3, $4)
        RETURNING id, created_at`,
-      [req.params.id, req.user!.id, parsed.body],
+      [req.params.id, req.user!.id, parsed.body, flagged],
     );
 
     const payload = {
@@ -608,6 +618,7 @@ requestsRouter.post('/requests/:id/messages', requireAuth, async (req, res, next
       senderId: req.user!.id,
       senderName: req.user!.fullName || 'Participant',
       body: parsed.body,
+      flagged,
       createdAt: inserted.rows[0].created_at,
     };
 

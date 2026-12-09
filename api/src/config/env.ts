@@ -19,6 +19,8 @@ const EnvSchema = z.object({
   TWILIO_AUTH_TOKEN: z.string().optional().default(''),
   TWILIO_FROM_NUMBER: z.string().optional().default(''),
   PUBLIC_APP_URL: z.string().default('http://localhost:3000'),
+  /** Seconds a wave waits for donors before widening (NORMAL requests wait twice as long). */
+  WAVE_INTERVAL_SECONDS: z.coerce.number().int().min(10).default(180),
   CORS_ORIGIN: z.string().default('http://localhost:3000,http://localhost:5174'),
 });
 

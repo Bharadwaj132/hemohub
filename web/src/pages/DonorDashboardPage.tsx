@@ -26,6 +26,7 @@ import {
 } from '../api/types';
 import { AreaSearchInput } from '../components/AreaSearchInput';
 import { ChatDrawer } from '../components/ChatDrawer';
+import { DonorAlerts } from '../components/DonorAlerts';
 import { useAuth } from '../context/useAuth';
 
 export function DonorDashboardPage() {
@@ -75,6 +76,8 @@ export function DonorDashboardPage() {
   const [stateName, setStateName] = useState('Telangana');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | undefined>(undefined);
   const [lastDonationDate, setLastDonationDate] = useState('');
+  const [birthYear, setBirthYear] = useState('');
+  const [sex, setSex] = useState<'M' | 'F' | ''>('');
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -96,6 +99,8 @@ export function DonorDashboardPage() {
       setStateName(p.state);
       setCoords({ lat: p.lat, lng: p.lng });
       setLastDonationDate(p.lastDonationDate ?? '');
+      setBirthYear(p.birthYear ? String(p.birthYear) : '');
+      setSex(p.sex ?? '');
     }
   }, [profileQuery.data?.profile]);
 
@@ -111,6 +116,8 @@ export function DonorDashboardPage() {
           lat: coords?.lat,
           lng: coords?.lng,
           lastDonationDate: lastDonationDate ? lastDonationDate : null,
+          birthYear: birthYear ? Number(birthYear) : null,
+          sex: sex || null,
         }),
       }),
     onSuccess: () => {
@@ -151,15 +158,18 @@ export function DonorDashboardPage() {
     },
   });
 
-  const createQrPass = async () => {
+  const createQrPass = async (contactRequestId?: string) => {
     setPassError(null);
     try {
       const res = await apiFetch<{ token: string; shortCode: string; expiresAt: string }>(
         '/donor/pass',
-        { method: 'POST', body: JSON.stringify({}) },
+        { method: 'POST', body: JSON.stringify(contactRequestId ? { contactRequestId } : {}) },
       );
       const dataUrl = await QRCode.toDataURL(res.token, { width: 220, margin: 2 });
       setQrPass({ ...res, dataUrl });
+      if (contactRequestId) {
+        document.getElementById('qr-pass')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     } catch (err) {
       setPassError(err instanceof ApiError ? err.message : 'Could not generate QR pass.');
     }
@@ -205,6 +215,13 @@ export function DonorDashboardPage() {
         )}
       </div>
 
+      {!profile && !profileQuery.isPending && (
+        <div className="hh-alert hh-alert-info hh-between">
+          <span>You're not registered as a donor yet.</span>
+          <Link to="/register-donor" className="hh-btn hh-btn-sm hh-btn-primary">Register as donor</Link>
+        </div>
+      )}
+
       {eligibility && (
         <div
           className={`hh-alert ${eligibility.isEligible ? 'hh-alert-success' : 'hh-alert-warning'} hh-between`}
@@ -236,7 +253,7 @@ export function DonorDashboardPage() {
               {t('donor.totalDonations')}
             </span>
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800 }}>{history?.donationCount ?? 0}</div>
+          <div style={{ fontSize: '1.8rem', fontWeight: 700 }}>{history?.donationCount ?? 0}</div>
         </div>
 
         <div className="hh-card-tinted">
@@ -246,7 +263,7 @@ export function DonorDashboardPage() {
               {t('donor.livesImpacted')}
             </span>
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 800 }}>{history?.livesImpacted ?? 0}</div>
+          <div style={{ fontSize: '1.8rem', fontWeight: 700 }}>{history?.livesImpacted ?? 0}</div>
         </div>
 
         <div className="hh-card-tinted">
@@ -257,11 +274,18 @@ export function DonorDashboardPage() {
             </span>
           </div>
           <div className="hh-row" style={{ alignItems: 'baseline' }}>
-            <span style={{ fontSize: '1.8rem', fontWeight: 800 }}>{history?.starsCount ?? 0}</span>
+            <span style={{ fontSize: '1.8rem', fontWeight: 700 }}>{history?.starsCount ?? 0}</span>
             <span className="hh-badge hh-badge-warning">{history?.tier ?? 'NEW_DONOR'}</span>
           </div>
         </div>
       </div>
+
+      {profile && (
+        <DonorAlerts
+          onShowPass={(id) => void createQrPass(id)}
+          onChat={(id, title) => setActiveChat({ id, title })}
+        />
+      )}
 
       <div className="hh-grid-2" style={{ alignItems: 'start' }}>
         <section className="hh-card hh-stack">
@@ -346,7 +370,7 @@ export function DonorDashboardPage() {
           )}
         </section>
 
-        <section className="hh-card hh-stack">
+        <section className="hh-card hh-stack" id="qr-pass">
           <div className="hh-between">
             <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('donor.qrPassTitle')}</h2>
             <button
@@ -447,6 +471,38 @@ export function DonorDashboardPage() {
                 value={lastDonationDate}
                 onChange={(e) => setLastDonationDate(e.target.value)}
               />
+            </div>
+          </div>
+
+          <div className="hh-grid-2">
+            <div>
+              <label className="hh-label" htmlFor="birth-year-input">
+                Birth year (donors must be 18–65)
+              </label>
+              <input
+                id="birth-year-input"
+                type="number"
+                className="hh-input"
+                min={1900}
+                max={new Date().getFullYear()}
+                placeholder="e.g. 1995"
+                value={birthYear}
+                onChange={(e) => setBirthYear(e.target.value)}
+              />
+            </div>
+            <div>
+              <span className="hh-label">Sex (sets rest period: 90 days men / 120 days women)</span>
+              <div className="hh-segment">
+                {([
+                  ['M', 'Male'],
+                  ['F', 'Female'],
+                  ['', 'Prefer not to say'],
+                ] as const).map(([v, label]) => (
+                  <button key={label} type="button" className={sex === v ? 'selected' : ''} onClick={() => setSex(v)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

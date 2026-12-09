@@ -15,7 +15,7 @@ export default defineConfig({
         short_name: 'Hemohub',
         description:
           'Unified blood bank stock search and privacy-first individual blood donor matching.',
-        theme_color: '#B91C1C',
+        theme_color: '#E53E3E',
         background_color: '#FFFBFA',
         display: 'standalone',
         start_url: '/',

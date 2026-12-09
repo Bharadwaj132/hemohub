@@ -7,8 +7,13 @@ import { PwaProvider } from './context/PwaContext';
 import { ConsentLinkPage } from './pages/ConsentLinkPage';
 import { DonorDashboardPage } from './pages/DonorDashboardPage';
 import { LandingPage } from './pages/LandingPage';
+import { LegalPage } from './pages/LegalPage';
 import { LoginPage } from './pages/LoginPage';
+import { NewRequestPage } from './pages/NewRequestPage';
 import { OrgPortalPage } from './pages/OrgPortalPage';
+import { PublicRequestPage } from './pages/PublicRequestPage';
+import { RegisterDonorPage } from './pages/RegisterDonorPage';
+import { RequestTrackerPage } from './pages/RequestTrackerPage';
 import { RequestsPage } from './pages/RequestsPage';
 import { SearchPage } from './pages/SearchPage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
@@ -22,6 +27,12 @@ export function AppRoutes() {
         <Route path="/search" element={<SearchPage />} />
         <Route path="/donor" element={<DonorDashboardPage />} />
         <Route path="/requests" element={<RequestsPage />} />
+        <Route path="/requests/:id" element={<RequestTrackerPage />} />
+        <Route path="/request/new" element={<NewRequestPage />} />
+        <Route path="/register-donor" element={<RegisterDonorPage />} />
+        <Route path="/r/:id" element={<PublicRequestPage />} />
+        <Route path="/terms" element={<LegalPage kind="terms" />} />
+        <Route path="/privacy" element={<LegalPage kind="privacy" />} />
         <Route path="/consent/:token" element={<ConsentLinkPage />} />
         <Route path="/org" element={<OrgPortalPage />} />
         <Route path="/admin" element={<SuperAdminPage />} />

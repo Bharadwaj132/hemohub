@@ -18,16 +18,15 @@ function renderAt(path: string) {
 }
 
 describe('Hemohub PWA UI', () => {
-  it('renders the Landing page with e-RaktKosh comparison and language switcher', async () => {
+  it('renders the Landing page with language switcher', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ camps: [] }), { status: 200 }),
     );
 
     renderAt('/');
     expect(
-      screen.getByText(/Find verified blood bank stock and consenting nearby donors/i),
+      screen.getByText(/Find blood and willing donors near you/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Why Hemohub vs\. Existing Portals/i)).toBeInTheDocument();
 
     // Switch language to Telugu and verify headline translates
     const select = screen.getByLabelText(/Language switcher/i);
