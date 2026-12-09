@@ -16,7 +16,7 @@ import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { apiFetch, ApiError } from '../api/client';
+import { apiFetch } from '../api/client';
 import {
   BLOOD_GROUPS,
   type BloodGroup,
@@ -28,9 +28,18 @@ import { AreaSearchInput } from '../components/AreaSearchInput';
 import { ChatDrawer } from '../components/ChatDrawer';
 import { DonorAlerts } from '../components/DonorAlerts';
 import { useAuth } from '../context/useAuth';
+import {
+  getDateLocale,
+  translateApiError,
+  translateComponent,
+  translateStatus,
+  translateTier,
+  translateUrgency,
+} from '../i18n/format';
 
 export function DonorDashboardPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = getDateLocale(i18n.language);
   const { user, refreshUser } = useAuth();
   const queryClient = useQueryClient();
 
@@ -78,7 +87,7 @@ export function DonorDashboardPage() {
   const [lastDonationDate, setLastDonationDate] = useState('');
   const [birthYear, setBirthYear] = useState('');
   const [sex, setSex] = useState<'M' | 'F' | ''>('');
-  const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  const [profileSaved, setProfileSaved] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
   const [qrPass, setQrPass] = useState<{
@@ -122,14 +131,14 @@ export function DonorDashboardPage() {
       }),
     onSuccess: () => {
       setProfileError(null);
-      setProfileNotice('Donor profile saved with ~1 km privacy rounding.');
+      setProfileSaved(true);
       void queryClient.invalidateQueries({ queryKey: ['donor'] });
       void queryClient.invalidateQueries({ queryKey: ['search'] });
       void refreshUser();
     },
     onError: (err) => {
-      setProfileNotice(null);
-      setProfileError(err instanceof ApiError ? err.message : 'Failed to save profile.');
+      setProfileSaved(false);
+      setProfileError(translateApiError(err, t, 'errors.saveProfile'));
     },
   });
 
@@ -171,7 +180,7 @@ export function DonorDashboardPage() {
         document.getElementById('qr-pass')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     } catch (err) {
-      setPassError(err instanceof ApiError ? err.message : 'Could not generate QR pass.');
+      setPassError(translateApiError(err, t, 'errors.createPass'));
     }
   };
 
@@ -180,10 +189,10 @@ export function DonorDashboardPage() {
       <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
         <h1 style={{ marginTop: 0 }}>{t('donor.title')}</h1>
         <p className="hh-muted">
-          Sign in with mobile OTP to manage your donor availability, 90-day cooldown, and consent requests.
+          {t('donor.signInGate')}
         </p>
         <Link to="/login" state={{ from: '/donor' }} className="hh-btn hh-btn-primary">
-          Sign In with OTP
+          {t('donor.signInBtn')}
         </Link>
       </div>
     );
@@ -199,7 +208,7 @@ export function DonorDashboardPage() {
         <div>
           <h1 style={{ margin: '0 0 4px', fontSize: '1.55rem' }}>{t('donor.title')}</h1>
           <p className="hh-muted" style={{ margin: 0 }}>
-            Welcome, <strong>{user.fullName || user.phone}</strong> · Your phone number stays hidden until you approve a request.
+            {t('donor.welcomePrefix')} <strong>{user.fullName || user.phone}</strong> · {t('donor.phoneHiddenNote')}
           </p>
         </div>
         {profile && (
@@ -210,15 +219,15 @@ export function DonorDashboardPage() {
             disabled={toggleAvailability.isPending}
           >
             {profile.isAvailable ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
-            {profile.isAvailable ? 'Available for Requests' : 'Paused (Unavailable)'}
+            {profile.isAvailable ? t('donor.availableBtnOn') : t('donor.availableBtnOff')}
           </button>
         )}
       </div>
 
       {!profile && !profileQuery.isPending && (
         <div className="hh-alert hh-alert-info hh-between">
-          <span>You're not registered as a donor yet.</span>
-          <Link to="/register-donor" className="hh-btn hh-btn-sm hh-btn-primary">Register as donor</Link>
+          <span>{t('donor.notRegistered')}</span>
+          <Link to="/register-donor" className="hh-btn hh-btn-sm hh-btn-primary">{t('donor.registerBtn')}</Link>
         </div>
       )}
 
@@ -234,11 +243,11 @@ export function DonorDashboardPage() {
               </strong>
               <div style={{ fontSize: '0.9rem' }}>
                 {eligibility.isEligible
-                  ? 'You meet the 3-month (90-day) recovery interval and appear in matching searches when available.'
+                  ? t('donor.cooldownReadyDesc')
                   : `${t('donor.cooldownDaysLeft', {
                       days: eligibility.daysRemaining,
                       date: eligibility.nextEligibleDate,
-                    })} — You are automatically excluded from seeker searches until then.`}
+                    })} — ${t('donor.cooldownExcludedSuffix')}`}
               </div>
             </div>
           </div>
@@ -275,7 +284,9 @@ export function DonorDashboardPage() {
           </div>
           <div className="hh-row" style={{ alignItems: 'baseline' }}>
             <span style={{ fontSize: '1.8rem', fontWeight: 700 }}>{history?.starsCount ?? 0}</span>
-            <span className="hh-badge hh-badge-warning">{history?.tier ?? 'NEW_DONOR'}</span>
+            <span className="hh-badge hh-badge-warning">
+              {translateTier(history?.tier ?? 'NEW_DONOR', t)}
+            </span>
           </div>
         </div>
       </div>
@@ -292,7 +303,7 @@ export function DonorDashboardPage() {
           <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('donor.pendingRequestsTitle')}</h2>
           {(receivedQuery.data?.requests?.length ?? 0) === 0 ? (
             <p className="hh-muted" style={{ margin: 0 }}>
-              No incoming contact requests yet. When a seeker needs your blood group nearby, their request appears here.
+              {t('donor.noIncomingRequests')}
             </p>
           ) : (
             receivedQuery.data!.requests.map((r) => (
@@ -303,7 +314,8 @@ export function DonorDashboardPage() {
                     <div>
                       <strong>{r.seekerName}</strong>
                       <div className="hh-muted" style={{ fontSize: '0.84rem' }}>
-                        {r.hospitalName} · {r.unitsNeeded} unit(s) · {r.urgency}
+                        {r.hospitalName} · {t('common.unitCount', { count: r.unitsNeeded })} ·{' '}
+                        {translateUrgency(r.urgency, undefined, t)}
                       </div>
                     </div>
                   </div>
@@ -316,13 +328,13 @@ export function DonorDashboardPage() {
                           : 'hh-badge-neutral'
                     }`}
                   >
-                    {r.status}
+                    {translateStatus(r.status, t)}
                   </span>
                 </div>
 
                 {r.notes && <div style={{ fontSize: '0.88rem' }}>{r.notes}</div>}
                 <div className="hh-muted" style={{ fontSize: '0.84rem' }}>
-                  Seeker contact: <strong>{r.seekerPhone}</strong>
+                  {t('donor.seekerContactPrefix')} <strong>{r.seekerPhone}</strong>
                 </div>
 
                 <div className="hh-row" style={{ flexWrap: 'wrap' }}>
@@ -353,7 +365,7 @@ export function DonorDashboardPage() {
                           setActiveChat({ id: r.id, title: `${r.seekerName} · ${r.hospitalName}` })
                         }
                       >
-                        <MessageCircle size={14} /> Chat
+                        <MessageCircle size={14} /> {t('donor.chatBtn')}
                       </button>
                       <button
                         type="button"
@@ -382,7 +394,7 @@ export function DonorDashboardPage() {
             </button>
           </div>
           <p className="hh-muted" style={{ margin: 0, fontSize: '0.88rem' }}>
-            Show this QR code or 6-digit pass at any verified blood bank to log your donation and automatically start your 90-day safety cooldown.
+            {t('donor.qrDescription')}
           </p>
 
           {passError && <div className="hh-alert hh-alert-danger">{passError}</div>}
@@ -391,18 +403,18 @@ export function DonorDashboardPage() {
             <div className="hh-card-tinted hh-stack" style={{ alignItems: 'center', textAlign: 'center' }}>
               <img
                 src={qrPass.dataUrl}
-                alt="Donation QR Pass"
+                alt={t('donor.qrAlt')}
                 style={{ width: 180, height: 180, borderRadius: 10, background: '#fff', padding: 6 }}
               />
               <div>
                 <div className="hh-muted" style={{ fontSize: '0.82rem' }}>
-                  6-Digit Staff Code
+                  {t('donor.staffCodeLabel')}
                 </div>
                 <strong style={{ fontSize: '1.5rem', letterSpacing: 4 }}>{qrPass.shortCode}</strong>
               </div>
               <div className="hh-muted" style={{ fontSize: '0.78rem' }}>
-                Token: <code>{qrPass.token}</code> · Valid until{' '}
-                {new Date(qrPass.expiresAt).toLocaleTimeString()}
+                {t('donor.tokenLabel')} <code>{qrPass.token}</code> ·{' '}
+                {t('donor.validUntil', { time: new Date(qrPass.expiresAt).toLocaleTimeString(locale) })}
               </div>
             </div>
           )}
@@ -415,7 +427,7 @@ export function DonorDashboardPage() {
           <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('donor.profileTitle')}</h2>
         </div>
 
-        {profileNotice && <div className="hh-alert hh-alert-success">{profileNotice}</div>}
+        {profileSaved && <div className="hh-alert hh-alert-success">{t('donor.profileSaved')}</div>}
         {profileError && <div className="hh-alert hh-alert-danger">{profileError}</div>}
 
         <form
@@ -426,7 +438,7 @@ export function DonorDashboardPage() {
           }}
         >
           <div>
-            <span className="hh-label">Blood Group</span>
+            <span className="hh-label">{t('donor.bloodGroupLabel')}</span>
             <div className="hh-chips">
               {BLOOD_GROUPS.map((bg) => (
                 <button
@@ -443,7 +455,7 @@ export function DonorDashboardPage() {
 
           <div className="hh-grid-2">
             <div>
-              <span className="hh-label">Home Area / Locality (Rounded to ~1 km)</span>
+              <span className="hh-label">{t('donor.homeAreaLabel')}</span>
               <AreaSearchInput
                 value={locality}
                 showGpsButton={false}
@@ -462,7 +474,7 @@ export function DonorDashboardPage() {
 
             <div>
               <label className="hh-label" htmlFor="last-donation-input">
-                Last Blood Donation Date (optional — triggers 90-day cooldown if recent)
+                {t('donor.lastDonationLabel')}
               </label>
               <input
                 id="last-donation-input"
@@ -477,7 +489,7 @@ export function DonorDashboardPage() {
           <div className="hh-grid-2">
             <div>
               <label className="hh-label" htmlFor="birth-year-input">
-                Birth year (donors must be 18–65)
+                {t('donor.birthYearLabel')}
               </label>
               <input
                 id="birth-year-input"
@@ -485,20 +497,20 @@ export function DonorDashboardPage() {
                 className="hh-input"
                 min={1900}
                 max={new Date().getFullYear()}
-                placeholder="e.g. 1995"
+                placeholder={t('donor.birthYearPlaceholder')}
                 value={birthYear}
                 onChange={(e) => setBirthYear(e.target.value)}
               />
             </div>
             <div>
-              <span className="hh-label">Sex (sets rest period: 90 days men / 120 days women)</span>
+              <span className="hh-label">{t('donor.sexLabel')}</span>
               <div className="hh-segment">
                 {([
-                  ['M', 'Male'],
-                  ['F', 'Female'],
-                  ['', 'Prefer not to say'],
+                  ['M', t('enums.sex.M')],
+                  ['F', t('enums.sex.F')],
+                  ['', t('enums.sex.NONE')],
                 ] as const).map(([v, label]) => (
-                  <button key={label} type="button" className={sex === v ? 'selected' : ''} onClick={() => setSex(v)}>
+                  <button key={v || 'NONE'} type="button" className={sex === v ? 'selected' : ''} onClick={() => setSex(v)}>
                     {label}
                   </button>
                 ))}
@@ -508,7 +520,7 @@ export function DonorDashboardPage() {
 
           <div>
             <button type="submit" className="hh-btn hh-btn-primary" disabled={saveProfile.isPending}>
-              {saveProfile.isPending ? 'Saving…' : t('donor.saveProfile')}
+              {saveProfile.isPending ? t('common.saving') : t('donor.saveProfile')}
             </button>
           </div>
         </form>
@@ -518,29 +530,31 @@ export function DonorDashboardPage() {
         <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('donor.historyTitle')}</h2>
         {(history?.records?.length ?? 0) === 0 ? (
           <p className="hh-muted" style={{ margin: 0 }}>
-            No recorded donations yet.
+            {t('donor.noHistory')}
           </p>
         ) : (
           <div className="hh-table-wrap">
             <table className="hh-table">
               <thead>
                 <tr>
-                  <th>Date</th>
-                  <th>Blood Group</th>
-                  <th>Centre</th>
-                  <th>Status</th>
-                  <th>Notes</th>
+                  <th>{t('donor.colDate')}</th>
+                  <th>{t('donor.colBloodGroup')}</th>
+                  <th>{t('donor.colCentre')}</th>
+                  <th>{t('donor.colStatus')}</th>
+                  <th>{t('donor.colNotes')}</th>
                 </tr>
               </thead>
               <tbody>
                 {history!.records.map((rec) => (
                   <tr key={rec.id}>
                     <td>{rec.donatedAt}</td>
-                    <td><strong>{rec.blood_group}</strong> ({rec.component})</td>
-                    <td>{rec.organization_name ?? 'Self / Community'}</td>
+                    <td>
+                      <strong>{rec.blood_group}</strong> ({translateComponent(rec.component, t)})
+                    </td>
+                    <td>{rec.organization_name ?? t('donor.selfCommunity')}</td>
                     <td>
                       <span className={`hh-badge ${rec.verified ? 'hh-badge-success' : 'hh-badge-neutral'}`}>
-                        {rec.verified ? 'Verified' : 'Recorded'}
+                        {rec.verified ? t('common.verified') : translateStatus('RECORDED', t)}
                       </span>
                     </td>
                     <td className="hh-muted">{rec.notes}</td>

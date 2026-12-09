@@ -1,8 +1,9 @@
 import { QueryClient } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders, AppRoutes } from '../App';
+import { setAppLanguage } from '../i18n';
 
 function renderAt(path: string) {
   const queryClient = new QueryClient({
@@ -17,8 +18,14 @@ function renderAt(path: string) {
   );
 }
 
+afterEach(() => {
+  setAppLanguage('en');
+  window.localStorage.removeItem('hemohub_access_token');
+  vi.restoreAllMocks();
+});
+
 describe('Hemohub PWA UI', () => {
-  it('renders the Landing page with language switcher', async () => {
+  it('renders the Landing page and translates header, ticker, content, and metadata when switched to Telugu', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ camps: [] }), { status: 200 }),
     );
@@ -28,18 +35,21 @@ describe('Hemohub PWA UI', () => {
       screen.getByText(/Find blood and willing donors near you/i),
     ).toBeInTheDocument();
 
-    // Switch language to Telugu and verify headline translates
+    // Switch language to Telugu and verify headline, nav, ticker, and document language update
     const select = screen.getByLabelText(/Language switcher/i);
     fireEvent.change(select, { target: { value: 'te' } });
     await waitFor(() => {
-      expect(screen.getByText(/ధృవీకరించబడిన బ్లడ్ బ్యాంకులు/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/మీ సమీపంలోని రక్తం మరియు సిద్ధంగా ఉన్న దాతలను త్వరగా కనుగొనండి/i),
+      ).toBeInTheDocument();
     });
-
-    // Restore English for subsequent tests
-    fireEvent.change(select, { target: { value: 'en' } });
+    expect(document.documentElement.lang).toBe('te');
+    expect(screen.getAllByText(/హీమోహబ్ రక్తానికి ఎప్పుడూ డబ్బు వసూలు చేయదు/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: /రక్తం అభ్యర్థించండి/i }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Request Blood/i)).not.toBeInTheDocument();
   });
 
-  it('displays public blood bank phones while keeping donor phone hidden before consent', async () => {
+  it('displays public blood bank phones, translates search cards & badges to Telugu, and keeps donor phone hidden before consent', async () => {
     const mockSearchPayload = {
       origin: {
         label: 'Kondapur, Hyderabad',
@@ -126,9 +136,22 @@ describe('Hemohub PWA UI', () => {
     expect(screen.getByText('Verified Donor (R. T.) #2222')).toBeInTheDocument();
     expect(screen.getByText(/Contact Hidden Until Donor Approves/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Request Contact/i })).toBeInTheDocument();
+
+    // Switch to Telugu and verify search filters, badges, and buttons are translated consistently
+    const langSelect = document.getElementById('lang-select') as HTMLSelectElement;
+    fireEvent.change(langSelect, { target: { value: 'te' } });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /కాంటాక్ట్ అభ్యర్థించండి/i })).toBeInTheDocument();
+    });
+    expect(screen.getByText('బ్లడ్ బ్యాంక్')).toBeInTheDocument();
+    expect(screen.getByText('బ్లడ్ బ్యాంక్ పబ్లిక్ ఫోన్')).toBeInTheDocument();
+    expect(screen.getByText('అర్హులైన దాత')).toBeInTheDocument();
+    expect(screen.getByText(/దాత అనుమతి వరకు ఫోన్ గోప్యం/i)).toBeInTheDocument();
+    expect(screen.getByText('దిశలు')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Request Contact/i })).not.toBeInTheDocument();
   });
 
-  it('allows donor to approve consent link and shows 90-day cooldown banner', async () => {
+  it('shows localized 90-day cooldown banner and tier in Donor Hub across English and Kannada', async () => {
     window.localStorage.setItem('hemohub_access_token', 'fake-jwt-for-test');
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -207,6 +230,32 @@ describe('Hemohub PWA UI', () => {
       expect(screen.getByText(/3-Month Safety Cooldown Active/i)).toBeInTheDocument();
     });
     expect(screen.getByText(/75 days remaining/i)).toBeInTheDocument();
-    window.localStorage.removeItem('hemohub_access_token');
+    expect(screen.getByText(/Bronze Lifesaver/i)).toBeInTheDocument();
+
+    const langSelect = document.getElementById('lang-select') as HTMLSelectElement;
+    fireEvent.change(langSelect, { target: { value: 'kn' } });
+    await waitFor(() => {
+      expect(screen.getByText(/3 ತಿಂಗಳ ಕೂಲ್‌ಡೌನ್ ಸಕ್ರಿಯವಾಗಿದೆ/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/75 ದಿನಗಳು ಬಾಕಿ/i)).toBeInTheDocument();
+    expect(screen.getByText(/ಕಂಚಿನ ಜೀವರಕ್ಷಕ/i)).toBeInTheDocument();
+  });
+
+  it('translates donor registration form labels and options into Hindi', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ results: [] }), { status: 200 }),
+    );
+
+    renderAt('/register-donor');
+    expect(screen.getByRole('heading', { name: /Register as a donor/i })).toBeInTheDocument();
+
+    const langSelect = document.getElementById('lang-select') as HTMLSelectElement;
+    fireEvent.change(langSelect, { target: { value: 'hi' } });
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /दाता के रूप में पंजीकरण करें/i })).toBeInTheDocument();
+    });
+    expect(screen.getByText(/पहला नाम/i)).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /पुरुष/i })).toBeInTheDocument();
+    expect(screen.queryByText(/First Name/i)).not.toBeInTheDocument();
   });
 });

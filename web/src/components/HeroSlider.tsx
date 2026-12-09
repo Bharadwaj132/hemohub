@@ -1,8 +1,10 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 
 /** Auto-playing slider: advances every `intervalMs` (default 6 s), pauses on hover/focus. */
 export function HeroSlider({ slides, intervalMs = 6000 }: { slides: ReactNode[]; intervalMs?: number }) {
+  const { t } = useTranslation();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const count = slides.length;
@@ -31,17 +33,27 @@ export function HeroSlider({ slides, intervalMs = 6000 }: { slides: ReactNode[];
             className="hh-slide"
             role="group"
             aria-roledescription="slide"
-            aria-label={`${i + 1} of ${count}`}
+            aria-label={`${i + 1} / ${count}`}
             aria-hidden={i !== index}
           >
             {slide}
           </div>
         ))}
       </div>
-      <button type="button" className="hh-slider-arrow left" aria-label="Previous slide" onClick={() => go(index - 1)}>
+      <button
+        type="button"
+        className="hh-slider-arrow left"
+        aria-label={t('landing.prevSlideAria')}
+        onClick={() => go(index - 1)}
+      >
         <ChevronLeft size={34} strokeWidth={1.2} />
       </button>
-      <button type="button" className="hh-slider-arrow right" aria-label="Next slide" onClick={() => go(index + 1)}>
+      <button
+        type="button"
+        className="hh-slider-arrow right"
+        aria-label={t('landing.nextSlideAria')}
+        onClick={() => go(index + 1)}
+      >
         <ChevronRight size={34} strokeWidth={1.2} />
       </button>
       <div className="hh-slider-dots">
@@ -50,7 +62,7 @@ export function HeroSlider({ slides, intervalMs = 6000 }: { slides: ReactNode[];
             key={i}
             type="button"
             className={i === index ? 'active' : ''}
-            aria-label={`Go to slide ${i + 1}`}
+            aria-label={t('landing.goToSlideAria', { num: i + 1 })}
             onClick={() => go(i)}
           />
         ))}

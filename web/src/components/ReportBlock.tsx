@@ -1,20 +1,16 @@
 import { useMutation } from '@tanstack/react-query';
 import { Ban, Flag, X } from 'lucide-react';
 import { useState } from 'react';
-import { apiFetch, ApiError } from '../api/client';
+import { useTranslation } from 'react-i18next';
+import { apiFetch } from '../api/client';
+import { translateApiError, translateReportReason } from '../i18n/format';
 
-const REASONS = [
-  { value: 'ASKED_FOR_MONEY', label: 'Asked for money' },
-  { value: 'FAKE_REQUEST', label: 'Fake request' },
-  { value: 'ABUSIVE', label: 'Abusive' },
-  { value: 'SPAM', label: 'Spam' },
-  { value: 'OTHER', label: 'Other' },
-] as const;
+const REASON_VALUES = ['ASKED_FOR_MONEY', 'FAKE_REQUEST', 'ABUSIVE', 'SPAM', 'OTHER'] as const;
 
 export function ReportBlock({
   userId,
   bloodRequestId,
-  label = 'this person',
+  label,
   onBlocked,
 }: {
   userId: string;
@@ -22,11 +18,12 @@ export function ReportBlock({
   label?: string;
   onBlocked?: () => void;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState<(typeof REASONS)[number]['value']>('ASKED_FOR_MONEY');
+  const [reason, setReason] = useState<(typeof REASON_VALUES)[number]>('ASKED_FOR_MONEY');
   const [details, setDetails] = useState('');
   const [alsoBlock, setAlsoBlock] = useState(true);
-  const [done, setDone] = useState<string | null>(null);
+  const [doneMode, setDoneMode] = useState<'blocked' | 'reported' | null>(null);
 
   const submit = useMutation({
     mutationFn: async () => {
@@ -39,56 +36,64 @@ export function ReportBlock({
       }
     },
     onSuccess: () => {
-      setDone(alsoBlock ? 'Reported and blocked.' : 'Reported. Our team will review it.');
+      setDoneMode(alsoBlock ? 'blocked' : 'reported');
       if (alsoBlock) onBlocked?.();
     },
   });
 
-  if (done) return <span className="hh-badge hh-badge-neutral">{done}</span>;
+  if (doneMode) {
+    return (
+      <span className="hh-badge hh-badge-neutral">
+        {doneMode === 'blocked' ? t('report.doneBlocked') : t('report.doneReported')}
+      </span>
+    );
+  }
 
   return (
     <>
       <button type="button" className="hh-btn hh-btn-sm hh-btn-danger-outline" onClick={() => setOpen(true)}>
-        <Flag size={14} /> Report
+        <Flag size={14} /> {t('report.button')}
       </button>
       {open && (
         <div className="hh-backdrop" onClick={() => setOpen(false)}>
-          <div className="hh-modal hh-stack" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Report">
+          <div className="hh-modal hh-stack" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t('report.modalAria')}>
             <div className="hh-between">
-              <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Report {label}</h2>
-              <button type="button" className="hh-icon-btn" onClick={() => setOpen(false)} aria-label="Close">
+              <h2 style={{ margin: 0, fontSize: '1.1rem' }}>
+                {t('report.modalTitle', { label: label ?? t('report.defaultTarget') })}
+              </h2>
+              <button type="button" className="hh-icon-btn" onClick={() => setOpen(false)} aria-label={t('common.close')}>
                 <X size={16} />
               </button>
             </div>
             <p className="hh-muted" style={{ margin: 0, fontSize: '0.86rem' }}>
-              Blood is never sold on Hemohub. Report anyone who asks for money.
+              {t('report.subtitle')}
             </p>
             <div className="hh-chips">
-              {REASONS.map((r) => (
+              {REASON_VALUES.map((r) => (
                 <button
-                  key={r.value}
+                  key={r}
                   type="button"
-                  className={`hh-chip ${reason === r.value ? 'selected' : ''}`}
-                  onClick={() => setReason(r.value)}
+                  className={`hh-chip ${reason === r ? 'selected' : ''}`}
+                  onClick={() => setReason(r)}
                 >
-                  {r.label}
+                  {translateReportReason(r, t)}
                 </button>
               ))}
             </div>
             <textarea
               className="hh-textarea"
-              placeholder="What happened? (optional)"
+              placeholder={t('report.detailsPlaceholder')}
               value={details}
               maxLength={400}
               onChange={(e) => setDetails(e.target.value)}
             />
             <label className="hh-row" style={{ fontSize: '0.9rem', cursor: 'pointer' }}>
               <input type="checkbox" checked={alsoBlock} onChange={(e) => setAlsoBlock(e.target.checked)} />
-              <Ban size={15} /> Also block — they can't contact or alert me again
+              <Ban size={15} /> {t('report.alsoBlock')}
             </label>
             {submit.isError && (
               <div className="hh-alert hh-alert-danger">
-                {submit.error instanceof ApiError ? submit.error.message : 'Could not send report.'}
+                {translateApiError(submit.error, t, 'errors.sendReport')}
               </div>
             )}
             <button
@@ -97,7 +102,7 @@ export function ReportBlock({
               disabled={submit.isPending}
               onClick={() => submit.mutate()}
             >
-              {submit.isPending ? 'Sending…' : 'Send report'}
+              {submit.isPending ? t('common.sending') : t('report.sendBtn')}
             </button>
           </div>
         </div>

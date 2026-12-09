@@ -5,9 +5,10 @@ import QrScanner from 'qr-scanner';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { apiFetch, ApiError } from '../api/client';
+import { apiFetch } from '../api/client';
 import { BLOOD_GROUPS, COMPONENTS, type BloodComponent, type BloodGroup } from '../api/types';
 import { useAuth } from '../context/useAuth';
+import { translateApiError, translateComponent } from '../i18n/format';
 
 interface OrgSummary {
   id: string;
@@ -57,7 +58,7 @@ export function OrgPortalPage() {
 
   const [draftUnits, setDraftUnits] = useState<Record<string, number>>({});
   const [selectedComponent, setSelectedComponent] = useState<BloodComponent>('WB');
-  const [invMsg, setInvMsg] = useState<string | null>(null);
+  const [invSaved, setInvSaved] = useState(false);
 
   useEffect(() => {
     if (inventoryQuery.data?.inventory) {
@@ -82,7 +83,7 @@ export function OrgPortalPage() {
       });
     },
     onSuccess: () => {
-      setInvMsg('Inventory updated and live in Blood Search!');
+      setInvSaved(true);
       void queryClient.invalidateQueries({ queryKey: ['org-admin', 'inventory', selectedOrgId] });
       void queryClient.invalidateQueries({ queryKey: ['search'] });
     },
@@ -91,7 +92,7 @@ export function OrgPortalPage() {
   // QR Donation Recording
   const [codeOrToken, setCodeOrToken] = useState('');
   const [addToInv, setAddToInv] = useState(true);
-  const [donationResult, setDonationResult] = useState<string | null>(null);
+  const [donationSuccess, setDonationSuccess] = useState<{ bloodGroup: string; count: number } | null>(null);
   const [donationError, setDonationError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -113,15 +114,13 @@ export function OrgPortalPage() {
     onSuccess: (res) => {
       setDonationError(null);
       setCodeOrToken('');
-      setDonationResult(
-        `Verified ${res.bloodGroup} donation! Donor now has ${res.newDonationCount} donations (90-day cooldown activated).`,
-      );
+      setDonationSuccess({ bloodGroup: res.bloodGroup, count: res.newDonationCount });
       void queryClient.invalidateQueries({ queryKey: ['org-admin', 'inventory', selectedOrgId] });
       void queryClient.invalidateQueries({ queryKey: ['search'] });
     },
     onError: (err) => {
-      setDonationResult(null);
-      setDonationError(err instanceof ApiError ? err.message : 'Failed to verify pass.');
+      setDonationSuccess(null);
+      setDonationError(translateApiError(err, t, 'errors.verifyPass'));
     },
   });
 
@@ -138,18 +137,18 @@ export function OrgPortalPage() {
     scannerRef.current = scanner;
     scanner.start().catch(() => {
       setScanning(false);
-      setDonationError('Camera unavailable. Enter the 6-digit pass code manually.');
+      setDonationError(t('errors.cameraUnavailable'));
     });
     return () => {
       scanner.stop();
       scanner.destroy();
     };
-  }, [scanning]);
+  }, [scanning, t]);
 
   // Create Blood Camp
   const [campTitle, setCampTitle] = useState('');
   const [campDate, setCampDate] = useState('');
-  const [campNotice, setCampNotice] = useState<string | null>(null);
+  const [campNotifiedCount, setCampNotifiedCount] = useState<number | null>(null);
   const createCamp = useMutation({
     mutationFn: () => {
       const start = new Date(`${campDate}T09:00:00+05:30`);
@@ -162,14 +161,14 @@ export function OrgPortalPage() {
             title: campTitle,
             startsAt: start.toISOString(),
             endsAt: end.toISOString(),
-            description: 'Community blood drive published via Hemohub.',
+            description: t('org.campDefaultDesc'),
           }),
         },
       );
     },
     onSuccess: (res) => {
       setCampTitle('');
-      setCampNotice(`Camp published! Notified ${res.notifiedCount} eligible nearby donors.`);
+      setCampNotifiedCount(res.notifiedCount);
       void queryClient.invalidateQueries({ queryKey: ['camps'] });
     },
   });
@@ -178,9 +177,9 @@ export function OrgPortalPage() {
     return (
       <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
         <h1 style={{ marginTop: 0 }}>{t('org.title')}</h1>
-        <p className="hh-muted">Sign in as a Blood Bank Admin (e.g. +919000000002) to manage stock.</p>
+        <p className="hh-muted">{t('org.signInGate')}</p>
         <Link to="/login" state={{ from: '/org' }} className="hh-btn hh-btn-primary">
-          Sign In
+          {t('nav.signIn')}
         </Link>
       </div>
     );
@@ -192,7 +191,7 @@ export function OrgPortalPage() {
       <div className="hh-card" style={{ maxWidth: 580, margin: '24px auto' }}>
         <h1 style={{ marginTop: 0 }}>{t('org.title')}</h1>
         <p className="hh-muted">
-          You are not assigned to any organization yet. Ask a Super Admin to assign your phone number ({user.phone}) to a blood bank.
+          {t('org.noOrgAssigned', { phone: user.phone })}
         </p>
       </div>
     );
@@ -220,7 +219,7 @@ export function OrgPortalPage() {
             value={selectedOrgId}
             onChange={(e) => {
               setSelectedOrgId(e.target.value);
-              setInvMsg(null);
+              setInvSaved(false);
             }}
           >
             {orgs.map((o) => (
@@ -260,26 +259,27 @@ export function OrgPortalPage() {
                 className={`hh-chip ${selectedComponent === comp ? 'selected' : ''}`}
                 onClick={() => setSelectedComponent(comp)}
               >
-                {comp}
+                {translateComponent(comp, t)}
               </button>
             ))}
           </div>
         </div>
 
-        {invMsg && <div className="hh-alert hh-alert-success">{invMsg}</div>}
+        {invSaved && <div className="hh-alert hh-alert-success">{t('org.inventorySavedMsg')}</div>}
 
         <div className="hh-grid-2">
           {BLOOD_GROUPS.map((bg) => {
             const key = `${bg}|${selectedComponent}`;
             const val = draftUnits[key] ?? 0;
+            const compLabel = translateComponent(selectedComponent, t);
             return (
               <div key={key} className="hh-card-tinted hh-between" style={{ padding: '12px 14px' }}>
                 <div className="hh-row">
                   <span className="hh-blood-pill">{bg}</span>
                   <div>
-                    <strong>{selectedComponent}</strong>
+                    <strong>{compLabel}</strong>
                     <div className="hh-muted" style={{ fontSize: '0.8rem' }}>
-                      {val <= 3 ? 'Low stock alert' : 'Healthy stock'}
+                      {val <= 3 ? t('org.lowStockAlert') : t('org.healthyStock')}
                     </div>
                   </div>
                 </div>
@@ -288,7 +288,7 @@ export function OrgPortalPage() {
                   <button
                     type="button"
                     className="hh-icon-btn"
-                    aria-label={`Decrease ${bg}`}
+                    aria-label={t('org.decreaseAria', { group: bg })}
                     onClick={() =>
                       setDraftUnits((prev) => ({ ...prev, [key]: Math.max(0, (prev[key] ?? 0) - 1) }))
                     }
@@ -298,7 +298,7 @@ export function OrgPortalPage() {
                   <input
                     type="number"
                     min={0}
-                    aria-label={`${bg} ${selectedComponent} units`}
+                    aria-label={t('org.unitsAria', { group: bg, component: compLabel })}
                     className="hh-input"
                     style={{ width: 72, textAlign: 'center', fontWeight: 700 }}
                     value={val}
@@ -312,7 +312,7 @@ export function OrgPortalPage() {
                   <button
                     type="button"
                     className="hh-icon-btn"
-                    aria-label={`Increase ${bg}`}
+                    aria-label={t('org.increaseAria', { group: bg })}
                     onClick={() =>
                       setDraftUnits((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }))
                     }
@@ -332,7 +332,7 @@ export function OrgPortalPage() {
             onClick={() => saveInventory.mutate()}
             disabled={saveInventory.isPending || !selectedOrgId}
           >
-            <Save size={16} /> {saveInventory.isPending ? 'Saving…' : t('org.saveInventory')}
+            <Save size={16} /> {saveInventory.isPending ? t('common.saving') : t('org.saveInventory')}
           </button>
         </div>
       </section>
@@ -346,7 +346,7 @@ export function OrgPortalPage() {
               className="hh-btn hh-btn-sm hh-btn-secondary"
               onClick={() => setScanning((s) => !s)}
             >
-              <Camera size={15} /> {scanning ? 'Stop Camera' : 'Scan Webcam QR'}
+              <Camera size={15} /> {scanning ? t('org.stopCamera') : t('org.scanCamera')}
             </button>
           </div>
 
@@ -357,7 +357,14 @@ export function OrgPortalPage() {
             />
           )}
 
-          {donationResult && <div className="hh-alert hh-alert-success">{donationResult}</div>}
+          {donationSuccess && (
+            <div className="hh-alert hh-alert-success">
+              {t('org.donationVerifiedMsg', {
+                group: donationSuccess.bloodGroup,
+                count: donationSuccess.count,
+              })}
+            </div>
+          )}
           {donationError && <div className="hh-alert hh-alert-danger">{donationError}</div>}
 
           <form
@@ -369,13 +376,13 @@ export function OrgPortalPage() {
           >
             <div>
               <label className="hh-label" htmlFor="pass-code-input">
-                6-Digit Pass Code or QR Token
+                {t('org.passCodeLabel')}
               </label>
               <input
                 id="pass-code-input"
                 type="text"
                 className="hh-input"
-                placeholder="e.g. 482910 or HHPASS-..."
+                placeholder={t('org.passCodePlaceholder')}
                 value={codeOrToken}
                 onChange={(e) => setCodeOrToken(e.target.value)}
                 required
@@ -388,7 +395,7 @@ export function OrgPortalPage() {
                 checked={addToInv}
                 onChange={(e) => setAddToInv(e.target.checked)}
               />
-              <span>Add +1 unit to {selectedComponent} inventory</span>
+              <span>{t('org.addToInvLabel', { component: translateComponent(selectedComponent, t) })}</span>
             </label>
 
             <button
@@ -396,14 +403,18 @@ export function OrgPortalPage() {
               className="hh-btn hh-btn-primary"
               disabled={recordDonation.isPending || !codeOrToken.trim()}
             >
-              <QrCode size={16} /> Verify &amp; Record Donation
+              <QrCode size={16} /> {t('org.verifyRecordBtn')}
             </button>
           </form>
         </section>
 
         <section className="hh-card hh-stack">
           <h2 style={{ margin: 0, fontSize: '1.12rem' }}>{t('org.createCampTitle')}</h2>
-          {campNotice && <div className="hh-alert hh-alert-success">{campNotice}</div>}
+          {campNotifiedCount !== null && (
+            <div className="hh-alert hh-alert-success">
+              {t('org.campPublishedMsg', { count: campNotifiedCount })}
+            </div>
+          )}
 
           <form
             className="hh-stack"
@@ -414,13 +425,13 @@ export function OrgPortalPage() {
           >
             <div>
               <label className="hh-label" htmlFor="camp-title">
-                Camp Title
+                {t('org.campTitleLabel')}
               </label>
               <input
                 id="camp-title"
                 type="text"
                 className="hh-input"
-                placeholder="e.g. Weekend Tech Park Blood Drive"
+                placeholder={t('org.campTitlePlaceholder')}
                 value={campTitle}
                 onChange={(e) => setCampTitle(e.target.value)}
                 required
@@ -429,7 +440,7 @@ export function OrgPortalPage() {
 
             <div>
               <label className="hh-label" htmlFor="camp-date">
-                Camp Date
+                {t('org.campDateLabel')}
               </label>
               <input
                 id="camp-date"
@@ -442,7 +453,7 @@ export function OrgPortalPage() {
             </div>
 
             <button type="submit" className="hh-btn hh-btn-secondary" disabled={createCamp.isPending}>
-              <Calendar size={16} /> Publish &amp; Notify Nearby Donors
+              <Calendar size={16} /> {t('org.publishCampBtn')}
             </button>
           </form>
         </section>

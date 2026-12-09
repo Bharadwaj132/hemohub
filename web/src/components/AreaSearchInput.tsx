@@ -24,7 +24,7 @@ export function AreaSearchInput({
 }: AreaSearchInputProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsErrorKey, setGpsErrorKey] = useState<'errors.gpsUnsupported' | 'errors.gpsDenied' | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
 
   const suggestions = useQuery({
@@ -35,9 +35,9 @@ export function AreaSearchInput({
   });
 
   const handleGps = () => {
-    setGpsError(null);
+    setGpsErrorKey(null);
     if (!navigator.geolocation) {
-      setGpsError('Geolocation is not supported in this browser. Please enter an area manually.');
+      setGpsErrorKey('errors.gpsUnsupported');
       return;
     }
     setGpsLoading(true);
@@ -49,7 +49,7 @@ export function AreaSearchInput({
       },
       () => {
         setGpsLoading(false);
-        setGpsError('Location permission denied or unavailable. Enter an area manually (e.g., Kondapur).');
+        setGpsErrorKey('errors.gpsDenied');
       },
       { enableHighAccuracy: false, timeout: 8000 },
     );
@@ -62,7 +62,7 @@ export function AreaSearchInput({
           <input
             type="text"
             className="hh-input"
-            aria-label={t('search.areaPlaceholder')}
+            aria-label={placeholder ?? t('search.areaPlaceholder')}
             placeholder={placeholder ?? t('search.areaPlaceholder')}
             value={value}
             onFocus={() => setOpen(true)}
@@ -75,7 +75,7 @@ export function AreaSearchInput({
           {open && (suggestions.data?.results?.length ?? 0) > 0 && (
             <div
               role="listbox"
-              aria-label="Matching areas"
+              aria-label={t('search.matchingAreasAria')}
               style={{
                 position: 'absolute',
                 top: '100%',
@@ -139,13 +139,13 @@ export function AreaSearchInput({
             disabled={gpsLoading}
           >
             <LocateFixed size={18} />
-            {gpsLoading ? 'Locating…' : t('search.useGps')}
+            {gpsLoading ? t('common.locating') : t('search.useGps')}
           </button>
         )}
       </div>
-      {gpsError && (
+      {gpsErrorKey && (
         <p className="hh-muted" style={{ margin: '6px 0 0', fontSize: '0.84rem', color: 'var(--hh-danger)' }}>
-          {gpsError}
+          {t(gpsErrorKey)}
         </p>
       )}
     </div>

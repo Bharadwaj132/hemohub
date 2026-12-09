@@ -1,8 +1,10 @@
 import { CheckCircle2 } from 'lucide-react';
 import { useState } from 'react';
-import { apiFetch, ApiError } from '../api/client';
+import { useTranslation } from 'react-i18next';
+import { apiFetch } from '../api/client';
 import type { SessionUser } from '../api/types';
 import { useAuth } from '../context/useAuth';
+import { translateApiError } from '../i18n/format';
 
 /** +91 mobile number with inline OTP verification. Verifying signs the person in. */
 export function OtpPhoneField({
@@ -20,6 +22,7 @@ export function OtpPhoneField({
   fullName?: string;
   roleChoice?: 'SEEKER' | 'DONOR' | 'BOTH';
 }) {
+  const { t } = useTranslation();
   const { user, setSession } = useAuth();
   const [code, setCode] = useState('');
   const [sent, setSent] = useState<{ devOtp?: string } | null>(null);
@@ -39,7 +42,7 @@ export function OtpPhoneField({
       setSent(res);
       setCode('');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not send OTP.');
+      setError(translateApiError(err, t, 'errors.sendOtp'));
     } finally {
       setBusy(false);
     }
@@ -56,7 +59,7 @@ export function OtpPhoneField({
       setSession(res.accessToken, res.user);
       setSent(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Wrong code. Try again.');
+      setError(translateApiError(err, t, 'errors.otpWrongCode'));
     } finally {
       setBusy(false);
     }
@@ -83,23 +86,23 @@ export function OtpPhoneField({
         />
         {verified ? (
           <span className="hh-verified">
-            <CheckCircle2 size={15} /> Verified
+            <CheckCircle2 size={15} /> {t('common.verified')}
           </span>
         ) : (
           <button type="button" className="hh-link-btn" disabled={phone.length !== 10 || busy} onClick={() => void send()}>
-            {sent ? 'Resend' : 'Send OTP'}
+            {sent ? t('otpField.resend') : t('otpField.sendOtp')}
           </button>
         )}
       </div>
-      <small>(For OTP verification)</small>
+      <small>{t('otpField.hint')}</small>
 
       {sent && !verified && (
         <div className="hh-otp-row">
           <input
-            aria-label="6-digit OTP"
+            aria-label={t('otpField.otpAria')}
             inputMode="numeric"
             maxLength={6}
-            placeholder="Enter 6-digit OTP"
+            placeholder={t('otpField.otpPlaceholder')}
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
           />
@@ -109,11 +112,11 @@ export function OtpPhoneField({
             disabled={code.length !== 6 || busy}
             onClick={() => void verify()}
           >
-            Verify
+            {t('otpField.verify')}
           </button>
           {sent.devOtp && (
             <button type="button" className="hh-link-btn" onClick={() => setCode(sent.devOtp!)}>
-              Demo OTP: {sent.devOtp}
+              {t('otpField.demoOtpPrefix', { code: sent.devOtp })}
             </button>
           )}
         </div>

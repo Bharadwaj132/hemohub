@@ -1,14 +1,17 @@
 import { useMutation } from '@tanstack/react-query';
 import { Siren, X } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { apiFetch, ApiError } from '../api/client';
+import { apiFetch } from '../api/client';
 import { BLOOD_GROUPS, type BloodGroup, type BloodRequestDetail, type ResolvedLocation } from '../api/types';
 import { useAuth } from '../context/useAuth';
+import { translateApiError } from '../i18n/format';
 import { AreaSearchInput } from './AreaSearchInput';
 
 /** One tap starts the widest donor search (40 km), checks stock and alerts nearby blood centres. */
 export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' | 'bar' }) {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -47,7 +50,7 @@ export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' |
       {variant === 'bar' ? (
         <button type="button" className="hh-sos-bar" onClick={start}>
           <Siren size={20} />
-          <span><strong>SOS emergency</strong> · widest search + blood centres alerted</span>
+          <span><strong>{t('sos.barPrefix')}</strong> · {t('sos.barSuffix')}</span>
         </button>
       ) : variant === 'tile' ? (
         <button type="button" className="hh-sos-tile" onClick={start}>
@@ -55,13 +58,13 @@ export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' |
             <Siren size={26} />
           </span>
           <span>
-            <strong>SOS Emergency</strong>
-            <small>Widest search + blood centres alerted</small>
+            <strong>{t('sos.tileTitle')}</strong>
+            <small>{t('sos.tileSubtitle')}</small>
           </span>
         </button>
       ) : (
         <button type="button" className="hh-btn hh-btn-sm hh-btn-primary" onClick={start}>
-          <Siren size={15} /> SOS
+          <Siren size={15} /> {t('sos.buttonShort')}
         </button>
       )}
 
@@ -70,7 +73,7 @@ export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' |
           <form
             className="hh-modal hh-stack"
             role="dialog"
-            aria-label="SOS emergency request"
+            aria-label={t('sos.modalAria')}
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
@@ -83,17 +86,17 @@ export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' |
                   <Siren size={20} />
                 </span>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: '1.15rem' }}>SOS — critical need</h2>
-                  <span className="hh-muted" style={{ fontSize: '0.82rem' }}>Alerts donors up to 40 km at once</span>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('sos.modalTitle')}</h2>
+                  <span className="hh-muted" style={{ fontSize: '0.82rem' }}>{t('sos.modalSubtitle')}</span>
                 </div>
               </div>
-              <button type="button" className="hh-icon-btn" onClick={() => setOpen(false)} aria-label="Close">
+              <button type="button" className="hh-icon-btn" onClick={() => setOpen(false)} aria-label={t('common.close')}>
                 <X size={16} />
               </button>
             </div>
 
             <div>
-              <span className="hh-label">Blood group needed</span>
+              <span className="hh-label">{t('sos.bloodGroupLabel')}</span>
               <div className="hh-chips">
                 {BLOOD_GROUPS.map((g) => (
                   <button
@@ -111,7 +114,7 @@ export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' |
 
             <div className="hh-grid-2" style={{ gap: 12 }}>
               <div>
-                <label className="hh-label" htmlFor="sos-hospital">Hospital</label>
+                <label className="hh-label" htmlFor="sos-hospital">{t('sos.hospitalLabel')}</label>
                 <input
                   id="sos-hospital"
                   className="hh-input"
@@ -119,11 +122,11 @@ export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' |
                   minLength={2}
                   value={hospital}
                   onChange={(e) => setHospital(e.target.value)}
-                  placeholder="e.g. KIMS Kondapur"
+                  placeholder={t('sos.hospitalPlaceholder')}
                 />
               </div>
               <div>
-                <label className="hh-label" htmlFor="sos-units">Units</label>
+                <label className="hh-label" htmlFor="sos-units">{t('sos.unitsLabel')}</label>
                 <input
                   id="sos-units"
                   className="hh-input"
@@ -137,7 +140,7 @@ export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' |
             </div>
 
             <div>
-              <span className="hh-label">Hospital area</span>
+              <span className="hh-label">{t('sos.areaLabel')}</span>
               <AreaSearchInput
                 value={area}
                 onChangeText={(v) => {
@@ -150,23 +153,23 @@ export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' |
                 }}
                 onUseGps={(c) => {
                   setCoords(c);
-                  setArea('My location');
+                  setArea(t('sos.myLocation'));
                 }}
-                placeholder="e.g. Kondapur"
+                placeholder={t('sos.areaPlaceholder')}
               />
             </div>
 
             {sos.isError && (
               <div className="hh-alert hh-alert-danger">
-                {sos.error instanceof ApiError ? sos.error.message : 'Could not start SOS.'}
+                {translateApiError(sos.error, t, 'errors.sosFailed')}
               </div>
             )}
 
             <button type="submit" className="hh-btn hh-btn-lg hh-btn-primary" disabled={sos.isPending}>
-              <Siren size={18} /> {sos.isPending ? 'Alerting donors…' : 'Send SOS now'}
+              <Siren size={18} /> {sos.isPending ? t('sos.alertingBtn') : t('sos.sendBtn')}
             </button>
             <p className="hh-muted" style={{ margin: 0, fontSize: '0.78rem', textAlign: 'center' }}>
-              Your number is shared only with donors who accept. Use SOS only for real emergencies.
+              {t('sos.privacyNote')}
             </p>
           </form>
         </div>

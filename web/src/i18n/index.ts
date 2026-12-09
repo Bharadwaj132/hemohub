@@ -17,6 +17,12 @@ export type LanguageCode = (typeof SUPPORTED_LANGUAGES)[number]['code'];
 const STORAGE_KEY = 'hemohub_lang';
 const stored = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null;
 
+function syncDocumentMeta(): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.lang = i18n.language || 'en';
+  document.title = i18n.t('app.pageTitle');
+}
+
 i18n.use(initReactI18next).init({
   resources: {
     en: { translation: en },
@@ -29,11 +35,17 @@ i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
+syncDocumentMeta();
+i18n.on('languageChanged', () => {
+  syncDocumentMeta();
+});
+
 export function setAppLanguage(code: LanguageCode): void {
   void i18n.changeLanguage(code);
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(STORAGE_KEY, code);
   }
+  syncDocumentMeta();
 }
 
 export function getLanguageNativeName(code: LanguageCode): string {

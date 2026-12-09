@@ -1,4 +1,5 @@
 /* Hand-drawn style SVG illustrations for Hemohub (original artwork). */
+import { useTranslation } from 'react-i18next';
 
 const RED = '#e53e3e';
 const RED_SOFT = '#fca5a5';
@@ -53,15 +54,20 @@ export function PhoneMapArt() {
 
 /** Phone with a register button held in a hand (become a donor). */
 export function PhoneRegisterArt() {
+  const { t } = useTranslation();
   return (
     <svg viewBox="0 0 300 320" className="hh-art" aria-hidden="true">
       <rect x="80" y="20" width="150" height="280" rx="24" fill="#3f3f46" transform="rotate(6 155 160)" />
       <rect x="90" y="36" width="130" height="248" rx="14" fill="#fafafa" transform="rotate(6 155 160)" />
       <g transform="rotate(6 155 160)">
         <path d="M155 80 c0 0 -18 22 -18 34 a18 18 0 0 0 36 0 c0 -12 -18 -34 -18 -34Z" fill={RED} />
-        <text x="155" y="160" textAnchor="middle" fontFamily="Ubuntu, sans-serif" fontSize="16" fill={INK}>Hemohub</text>
+        <text x="155" y="160" textAnchor="middle" fontFamily="var(--hh-font)" fontSize="16" fill={INK}>
+          {t('app.name')}
+        </text>
         <rect x="104" y="210" width="102" height="34" rx="4" fill={RED} />
-        <text x="155" y="233" textAnchor="middle" fontFamily="Ubuntu, sans-serif" fontWeight="700" fontSize="16" fill="#fff">Register</text>
+        <text x="155" y="233" textAnchor="middle" fontFamily="var(--hh-font)" fontWeight="700" fontSize="15" fill="#fff">
+          {t('illustrations.register')}
+        </text>
       </g>
       <path d="M170 320 C175 270 200 240 240 238 C270 236 290 260 300 320Z" fill="#fdba74" />
       <path d="M196 252 c-14 -10 -24 -6 -28 4" stroke="#f59e0b" strokeWidth="3" fill="none" />
@@ -71,12 +77,14 @@ export function PhoneRegisterArt() {
 
 /** City skyline with donors connecting to a recipient. */
 export function SkylineArt() {
+  const { t } = useTranslation();
   const buildings: [number, number, number][] = [
     [10, 70, 40], [55, 110, 30], [90, 60, 45], [140, 130, 28], [172, 90, 40], [215, 150, 26],
     [245, 80, 50], [300, 120, 34], [338, 60, 44], [388, 140, 30], [424, 95, 42], [470, 70, 36],
     [512, 160, 28], [545, 85, 48], [598, 125, 32], [636, 65, 44], [686, 110, 30], [722, 80, 46],
     [774, 140, 26], [806, 90, 40], [852, 60, 44], [902, 120, 30], [938, 75, 50],
   ];
+  const donorLabel = t('illustrations.donor');
   return (
     <svg viewBox="0 0 1000 260" className="hh-skyline" aria-hidden="true">
       {buildings.map(([x, h, w]) => (
@@ -92,17 +100,17 @@ export function SkylineArt() {
       <path d="M262 140 Q 380 30 500 120" fill="none" stroke={INK} strokeDasharray="6 6" />
       <path d="M738 140 Q 620 30 500 120" fill="none" stroke={INK} strokeDasharray="6 6" />
       {[
-        [262, 140, 'Donor'],
-        [738, 140, 'Donor'],
+        [262, 140, donorLabel],
+        [738, 140, donorLabel],
       ].map(([x, y, label]) => (
         <g key={String(x)}>
-          <rect x={Number(x) - 28} y={Number(y) - 62} width="56" height="20" rx="4" fill="#fff" stroke="#71717a" />
-          <text x={Number(x)} y={Number(y) - 48} textAnchor="middle" fontSize="11" fontFamily="Inter, sans-serif" fill={INK}>{label}</text>
+          <rect x={Number(x) - 34} y={Number(y) - 62} width="68" height="20" rx="4" fill="#fff" stroke="#71717a" />
+          <text x={Number(x)} y={Number(y) - 48} textAnchor="middle" fontSize="11" fontFamily="var(--hh-font)" fill={INK}>{label}</text>
           <path d={`M${x} ${Number(y) - 36} c0 0 -10 12 -10 19 a10 10 0 0 0 20 0 c0 -7 -10 -19 -10 -19Z`} fill={RED} />
         </g>
       ))}
-      <rect x="464" y="66" width="72" height="20" rx="4" fill="#fff" stroke="#71717a" />
-      <text x="500" y="80" textAnchor="middle" fontSize="11" fontFamily="Inter, sans-serif" fill={INK}>Patient</text>
+      <rect x="460" y="66" width="80" height="20" rx="4" fill="#fff" stroke="#71717a" />
+      <text x="500" y="80" textAnchor="middle" fontSize="11" fontFamily="var(--hh-font)" fill={INK}>{t('illustrations.patient')}</text>
       <path d="M500 92 c0 0 -12 14 -12 22 a12 12 0 0 0 24 0 c0 -8 -12 -22 -12 -22Z" fill="#fff" stroke={RED} strokeWidth="2" />
       <path d="M489 116 a12 12 0 0 0 22 0Z" fill={RED} />
     </svg>

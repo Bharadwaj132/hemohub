@@ -1,8 +1,9 @@
 import { useMutation } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { apiFetch, ApiError } from '../api/client';
+import { apiFetch } from '../api/client';
 import {
   BLOOD_GROUPS,
   type BloodComponent,
@@ -14,12 +15,9 @@ import { AreaSearchInput } from '../components/AreaSearchInput';
 import { PhoneMapArt } from '../components/Illustrations';
 import { OtpPhoneField } from '../components/OtpPhoneField';
 import { useAuth } from '../context/useAuth';
+import { translateApiError, translateComponent } from '../i18n/format';
 
-const REQUEST_TYPES: { value: BloodComponent; label: string }[] = [
-  { value: 'PRBC', label: 'Red Blood Cells (RBC)' },
-  { value: 'PLATELETS', label: 'Platelets' },
-  { value: 'FFP', label: 'Plasma' },
-];
+const REQUEST_TYPE_VALUES: BloodComponent[] = ['PRBC', 'PLATELETS', 'FFP'];
 
 const MONEY_HINT = /₹|\brs\.?\s*\d|\brupees?\b|\bmoney\b|\bcash\b|\bpay(ment|ing|ed)?\b|\bpaid\b|\bupi\b|\bpaytm\b|\bg\s?pay\b/i;
 const PHONE_HINT = /(\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/;
@@ -27,6 +25,7 @@ const PHONE_HINT = /(\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/;
 const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
 export function NewRequestPage() {
+  const { t } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
 
@@ -104,8 +103,8 @@ export function NewRequestPage() {
     <div className="hh-stack" style={{ gap: 0 }}>
       <section className="hh-split hh-split-compact">
         <div>
-          <h1 className="hh-split-title">Find blood donors near you</h1>
-          <p>Donors within 3 km are alerted first. If needed, we widen to 5, 10, 20 and 40 km.</p>
+          <h1 className="hh-split-title">{t('requestForm.heroTitle')}</h1>
+          <p>{t('requestForm.heroSubtitle')}</p>
         </div>
         <PhoneMapArt />
       </section>
@@ -117,17 +116,17 @@ export function NewRequestPage() {
           if (ready) create.mutate();
         }}
       >
-        <h2>Request for blood</h2>
+        <h2>{t('requestForm.formTitle')}</h2>
 
         <div className="hh-uform-grid">
-          <UField id="pf" label="Patient First Name" value={patientFirst} onChange={setPatientFirst} />
-          <UField id="pl" label="Patient Last Name" value={patientLast} onChange={setPatientLast} />
-          <UField id="af" label="Attendee First Name" value={attendeeFirst} onChange={setAttendeeFirst} />
-          <UField id="al" label="Attendee Last Name" value={attendeeLast} onChange={setAttendeeLast} />
+          <UField id="pf" label={t('requestForm.patientFirst')} value={patientFirst} onChange={setPatientFirst} />
+          <UField id="pl" label={t('requestForm.patientLast')} value={patientLast} onChange={setPatientLast} />
+          <UField id="af" label={t('requestForm.attendeeFirst')} value={attendeeFirst} onChange={setAttendeeFirst} />
+          <UField id="al" label={t('requestForm.attendeeLast')} value={attendeeLast} onChange={setAttendeeLast} />
 
           <OtpPhoneField
             id="am"
-            label="Attendee Mobile"
+            label={t('requestForm.attendeeMobile')}
             phone={mobile}
             onPhoneChange={setMobile}
             fullName={`${attendeeFirst} ${attendeeLast}`.trim()}
@@ -135,9 +134,9 @@ export function NewRequestPage() {
           />
 
           <div className="hh-ufield">
-            <label htmlFor="bg">Blood Group <span className="req">*</span></label>
+            <label htmlFor="bg">{t('requestForm.bloodGroup')} <span className="req">*</span></label>
             <select id="bg" required value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value as BloodGroup)}>
-              <option value="" disabled>Select</option>
+              <option value="" disabled>{t('common.select')}</option>
               {BLOOD_GROUPS.map((g) => (
                 <option key={g} value={g}>{g}</option>
               ))}
@@ -145,30 +144,30 @@ export function NewRequestPage() {
           </div>
 
           <div className="hh-ufield">
-            <label htmlFor="rt">Request Type <span className="req">*</span></label>
+            <label htmlFor="rt">{t('requestForm.requestType')} <span className="req">*</span></label>
             <select id="rt" required value={requestType} onChange={(e) => setRequestType(e.target.value as BloodComponent)}>
-              <option value="" disabled>Select</option>
-              {REQUEST_TYPES.map((r) => (
-                <option key={r.value} value={r.value}>{r.label}</option>
+              <option value="" disabled>{t('common.select')}</option>
+              {REQUEST_TYPE_VALUES.map((val) => (
+                <option key={val} value={val}>{translateComponent(val, t, true)}</option>
               ))}
             </select>
           </div>
 
           <div className="hh-ufield">
-            <label htmlFor="qty">Quantity (units) <span className="req">*</span></label>
+            <label htmlFor="qty">{t('requestForm.quantity')} <span className="req">*</span></label>
             <input id="qty" type="number" min={1} max={10} required value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-            {quantity !== '' && (qty < 1 || qty > 10) && <small className="hh-field-error">Enter 1 to 10 units</small>}
+            {quantity !== '' && (qty < 1 || qty > 10) && <small className="hh-field-error">{t('requestForm.quantityError')}</small>}
           </div>
 
           <div className="hh-ufield">
-            <label htmlFor="rd">Required Date <span className="req">*</span></label>
+            <label htmlFor="rd">{t('requestForm.requiredDate')} <span className="req">*</span></label>
             <input id="rd" type="date" min={todayIso()} required value={requiredDate} onChange={(e) => setRequiredDate(e.target.value)} />
           </div>
 
-          <UField id="hn" label="Hospital Name" value={hospital} onChange={setHospital} />
+          <UField id="hn" label={t('requestForm.hospitalName')} value={hospital} onChange={setHospital} />
 
           <div className="hh-ufield hh-span-2">
-            <label>Address / Hospital Area <span className="req">*</span></label>
+            <label>{t('requestForm.hospitalArea')} <span className="req">*</span></label>
             <div className="hh-uarea">
               <AreaSearchInput
                 value={area}
@@ -182,20 +181,20 @@ export function NewRequestPage() {
                 }}
                 onUseGps={(c) => {
                   setCoords(c);
-                  setArea('Current location');
+                  setArea(t('requestForm.currentLocation'));
                 }}
-                placeholder="Enter a location"
+                placeholder={t('requestForm.areaPlaceholder')}
               />
             </div>
-            <small>(To connect you with nearby donors)</small>
+            <small>{t('requestForm.areaHint')}</small>
           </div>
 
           <div className="hh-ufield hh-span-2">
-            <label htmlFor="nt">Additional note to potential donors</label>
+            <label htmlFor="nt">{t('requestForm.notesLabel')}</label>
             <textarea id="nt" maxLength={400} value={notes} onChange={(e) => setNotes(e.target.value)} />
             {flagged && (
               <small className="hh-field-warn">
-                <AlertTriangle size={13} /> Please don't add money or phone numbers — such requests reach only the nearest donors until verified.
+                <AlertTriangle size={13} /> {t('requestForm.flagWarn')}
               </small>
             )}
           </div>
@@ -203,27 +202,27 @@ export function NewRequestPage() {
 
         <label className="hh-check">
           <input type="checkbox" checked={critical} onChange={(e) => setCritical(e.target.checked)} />
-          It is critical and an emergency
+          {t('requestForm.criticalCheck')}
         </label>
         <label className="hh-check">
           <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
           <span>
-            I have read and agree to the <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a> and{' '}
-            <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+            {t('requestForm.termsPrefix')} <a href="/terms" target="_blank" rel="noopener noreferrer">{t('nav.terms')}</a> {t('common.and')}{' '}
+            <a href="/privacy" target="_blank" rel="noopener noreferrer">{t('nav.privacy')}</a>
           </span>
         </label>
 
         {!verified && mobile.length === 10 && (
-          <small className="hh-muted" style={{ textAlign: 'center' }}>Verify the attendee mobile with OTP to submit.</small>
+          <small className="hh-muted" style={{ textAlign: 'center' }}>{t('requestForm.verifyAttendeeHint')}</small>
         )}
         {create.isError && (
           <div className="hh-alert hh-alert-danger">
-            {create.error instanceof ApiError ? create.error.message : 'Could not submit the request.'}
+            {translateApiError(create.error, t, 'errors.submitRequest')}
           </div>
         )}
 
         <button type="submit" className="hh-btn hh-btn-primary hh-btn-caps hh-submit" disabled={!ready || create.isPending}>
-          {create.isPending ? 'Submitting…' : 'Submit your request'}
+          {create.isPending ? t('common.submitting') : t('requestForm.submitBtn')}
         </button>
       </form>
     </div>

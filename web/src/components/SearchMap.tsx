@@ -2,6 +2,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Map as MapLibreMap, Marker, NavigationControl, Popup } from 'maplibre-gl';
 import { Building2, MapPin, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { BloodBankResult, DonorSearchResult, ResolvedLocation } from '../api/types';
 
 interface SearchMapProps {
@@ -11,6 +12,7 @@ interface SearchMapProps {
 }
 
 export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
+  const { t, i18n } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
 
@@ -32,7 +34,7 @@ export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
       // Origin marker
       new Marker({ color: '#0B57D0' })
         .setLngLat([origin.lng, origin.lat])
-        .setPopup(new Popup().setText(`Search Origin: ${origin.label}`))
+        .setPopup(new Popup().setText(t('map.popupOrigin', { label: origin.label })))
         .addTo(map);
 
       for (const bank of bloodBanks) {
@@ -40,7 +42,7 @@ export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
           .setLngLat([bank.lng, bank.lat])
           .setPopup(
             new Popup().setHTML(
-              `<strong>${bank.name}</strong><br/>${bank.distanceKm} km · ${bank.matchingUnits} units<br/>${bank.publicPhone}`,
+              `<strong>${bank.name}</strong><br/>${t('common.kmValue', { km: bank.distanceKm })} · ${t('map.popupBank', { units: bank.matchingUnits })}<br/>${bank.publicPhone}`,
             ),
           )
           .addTo(map);
@@ -51,7 +53,7 @@ export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
           .setLngLat([donor.lng, donor.lat])
           .setPopup(
             new Popup().setHTML(
-              `<strong>${donor.alias} (${donor.bloodGroup})</strong><br/>~${donor.distanceKm} km · ${donor.locality}<br/>Contact hidden until consent`,
+              `<strong>${donor.alias} (${donor.bloodGroup})</strong><br/>${t('common.approxKmValue', { km: donor.distanceKm })} · ${donor.locality}<br/>${t('map.popupDonorHidden')}`,
             ),
           )
           .addTo(map);
@@ -67,20 +69,20 @@ export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
     return () => {
       map?.remove();
     };
-  }, [origin.lat, origin.lng, origin.label, bloodBanks, donors]);
+  }, [origin.lat, origin.lng, origin.label, bloodBanks, donors, i18n.language, t]);
 
   return (
     <div className="hh-stack">
       <div className="hh-row hh-between" style={{ fontSize: '0.86rem' }}>
         <span className="hh-row" style={{ gap: 14, flexWrap: 'wrap' }}>
           <span className="hh-row" style={{ gap: 6 }}>
-            <MapPin size={16} color="#0B57D0" /> Search Origin ({origin.label})
+            <MapPin size={16} color="#0B57D0" /> {t('map.originLabel', { label: origin.label })}
           </span>
           <span className="hh-row" style={{ gap: 6 }}>
-            <Building2 size={16} color="#B91C1C" /> Blood Banks ({bloodBanks.length})
+            <Building2 size={16} color="#B91C1C" /> {t('map.bloodBanksLabel', { count: bloodBanks.length })}
           </span>
           <span className="hh-row" style={{ gap: 6 }}>
-            <UserCheck size={16} color="#00696D" /> Eligible Donors (~1 km area) ({donors.length})
+            <UserCheck size={16} color="#00696D" /> {t('map.donorsLabel', { count: donors.length })}
           </span>
         </span>
       </div>
@@ -88,14 +90,14 @@ export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
       {mapFailed ? (
         <div className="hh-card-tinted">
           <p style={{ margin: '0 0 12px', fontWeight: 600 }}>
-            Distance Radar Preview (Map tiles unavailable offline/headless)
+            {t('map.radarFallbackTitle')}
           </p>
           <div className="hh-grid-2">
             {bloodBanks.slice(0, 6).map((b) => (
               <div key={b.id} className="hh-card">
                 <div className="hh-between">
                   <strong>{b.name}</strong>
-                  <span className="hh-badge hh-badge-danger">{b.distanceKm} km</span>
+                  <span className="hh-badge hh-badge-danger">{t('common.kmValue', { km: b.distanceKm })}</span>
                 </div>
                 <div className="hh-muted" style={{ fontSize: '0.84rem' }}>
                   {b.locality} · {b.publicPhone}
@@ -108,10 +110,10 @@ export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
                   <strong>
                     {d.alias} ({d.bloodGroup})
                   </strong>
-                  <span className="hh-badge hh-badge-info">~{d.distanceKm} km</span>
+                  <span className="hh-badge hh-badge-info">{t('common.approxKmValue', { km: d.distanceKm })}</span>
                 </div>
                 <div className="hh-muted" style={{ fontSize: '0.84rem' }}>
-                  {d.locality} · Privacy-rounded area
+                  {t('map.areaPrivacyNote', { locality: d.locality })}
                 </div>
               </div>
             ))}

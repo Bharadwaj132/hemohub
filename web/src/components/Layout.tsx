@@ -16,6 +16,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useNavigate } from 'react-router-dom';
+import { apiFetch } from '../api/client';
 import { useAuth } from '../context/useAuth';
 import { usePwa } from '../context/usePwa';
 import { setAppLanguage, SUPPORTED_LANGUAGES, type LanguageCode } from '../i18n';
@@ -32,6 +33,19 @@ export function Layout({ children }: { children: ReactNode }) {
     user && (user.roles.includes('ORG_ADMIN') || (user.organizations?.length ?? 0) > 0),
   );
   const isSuperAdmin = Boolean(user?.roles.includes('SUPER_ADMIN'));
+  const activeLang = (i18n.language || 'en').split('-')[0] as LanguageCode;
+
+  function handleLanguageChange(next: LanguageCode) {
+    setAppLanguage(next);
+    if (user) {
+      void apiFetch('/me', {
+        method: 'PATCH',
+        body: JSON.stringify({ preferredLanguage: next }),
+      }).catch(() => {
+        /* ignore offline or transient save error */
+      });
+    }
+  }
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -43,10 +57,10 @@ export function Layout({ children }: { children: ReactNode }) {
       )}
 
       <div className="hh-ticker" role="note">
-        <span className="hh-ticker-label">Caution:</span>
+        <span className="hh-ticker-label">{t('app.cautionLabel')}</span>
         <div className="hh-ticker-track">
-          <span>Hemohub never charges for blood. Never pay anyone for a donation — report it in the app. &nbsp;•&nbsp; Donor numbers are shared only with consent. &nbsp;•&nbsp;</span>
-          <span aria-hidden="true">Hemohub never charges for blood. Never pay anyone for a donation — report it in the app. &nbsp;•&nbsp; Donor numbers are shared only with consent. &nbsp;•&nbsp;</span>
+          <span>{t('app.cautionTicker')} &nbsp;•&nbsp;</span>
+          <span aria-hidden="true">{t('app.cautionTicker')} &nbsp;•&nbsp;</span>
         </div>
       </div>
 
@@ -59,7 +73,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <span>{t('app.name')}</span>
           </NavLink>
 
-          <nav className="hh-nav-links" aria-label="Main navigation">
+          <nav className="hh-nav-links" aria-label={t('nav.mainNavLabel')}>
             <NavLink to="/" end className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
               <Home size={16} /> {t('nav.home')}
             </NavLink>
@@ -73,7 +87,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <ClipboardCheck size={16} /> {t('nav.requests')}
             </NavLink>
             <NavLink to="/request/new" className="hh-btn hh-btn-sm hh-btn-primary" style={{ marginLeft: 6 }}>
-              <Plus size={15} /> Request Blood
+              <Plus size={15} /> {t('nav.requestBlood')}
             </NavLink>
             {isOrgAdmin && (
               <NavLink to="/org" className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
@@ -89,15 +103,15 @@ export function Layout({ children }: { children: ReactNode }) {
 
           <div className="hh-header-actions">
             <label className="sr-only" htmlFor="lang-select">
-              Language
+              {t('nav.languageLabel')}
             </label>
             <select
               id="lang-select"
-              aria-label="Language switcher"
+              aria-label={t('nav.languageLabel')}
               className="hh-select"
               style={{ width: 'auto', minHeight: 36, padding: '4px 8px', fontSize: '0.84rem' }}
-              value={i18n.language}
-              onChange={(e) => setAppLanguage(e.target.value as LanguageCode)}
+              value={activeLang}
+              onChange={(e) => handleLanguageChange(e.target.value as LanguageCode)}
             >
               {SUPPORTED_LANGUAGES.map((l) => (
                 <option key={l.code} value={l.code}>
@@ -153,10 +167,10 @@ export function Layout({ children }: { children: ReactNode }) {
         {liveBanner && (
           <div className="hh-alert hh-alert-success hh-between" style={{ marginBottom: 16 }}>
             <span>
-              <strong>Live Alert:</strong> {liveBanner}
+              <strong>{t('app.liveAlertLabel')}</strong> {liveBanner}
             </span>
             <button type="button" className="hh-btn hh-btn-sm hh-btn-secondary" onClick={dismissBanner}>
-              Dismiss
+              {t('common.dismiss')}
             </button>
           </div>
         )}
@@ -167,27 +181,29 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="hh-container hh-footer-inner">
           <div>
             <div className="hh-footer-tag">
-              <span className="hh-slide-mark">Kindness</span>
-              <span className="hh-slide-script">flows here</span>
+              <span className="hh-slide-mark">{t('app.footerKindness')}</span>
+              <span className="hh-slide-script">{t('app.footerScript')}</span>
             </div>
             {canInstall && (
               <button type="button" className="hh-btn hh-btn-dark" onClick={() => void triggerInstall()}>
-                <Download size={15} /> Install the app
+                <Download size={15} /> {t('app.installAppFooter')}
               </button>
             )}
           </div>
           <div className="hh-footer-links">
             <NavLink to="/search">{t('nav.search')}</NavLink>
-            <NavLink to="/register-donor">Become a donor</NavLink>
-            <NavLink to="/request/new">Request blood</NavLink>
-            <NavLink to="/terms">Terms of Service</NavLink>
-            <NavLink to="/privacy">Privacy Policy</NavLink>
+            <NavLink to="/register-donor">{t('nav.becomeDonor')}</NavLink>
+            <NavLink to="/request/new">{t('nav.requestBlood')}</NavLink>
+            <NavLink to="/terms">{t('nav.terms')}</NavLink>
+            <NavLink to="/privacy">{t('nav.privacy')}</NavLink>
           </div>
         </div>
-        <div className="hh-container hh-footer-copy">© {new Date().getFullYear()} Hemohub · Free for patients and donors · Blood centres decide, we coordinate.</div>
+        <div className="hh-container hh-footer-copy">
+          {t('app.footerCopyright', { year: new Date().getFullYear() })}
+        </div>
       </footer>
 
-      <nav className="hh-bottom-nav" aria-label="Mobile navigation">
+      <nav className="hh-bottom-nav" aria-label={t('nav.mobileNavLabel')}>
         <NavLink to="/" end className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
           <Home size={18} />
           <span>{t('nav.home')}</span>
@@ -196,11 +212,11 @@ export function Layout({ children }: { children: ReactNode }) {
           <Search size={18} />
           <span>{t('nav.search')}</span>
         </NavLink>
-        <NavLink to="/request/new" className="hh-bottom-fab" aria-label="Request blood">
+        <NavLink to="/request/new" className="hh-bottom-fab" aria-label={t('nav.requestBlood')}>
           <span>
             <Plus size={26} />
           </span>
-          <span>Request</span>
+          <span>{t('nav.requestShort')}</span>
         </NavLink>
         <NavLink to="/donor" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
           <HeartHandshake size={18} />
@@ -213,7 +229,7 @@ export function Layout({ children }: { children: ReactNode }) {
         {isOrgAdmin && (
           <NavLink to="/org" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
             <Building2 size={18} />
-            <span>Org</span>
+            <span>{t('nav.orgShort')}</span>
           </NavLink>
         )}
       </nav>

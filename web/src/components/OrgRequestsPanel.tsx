@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, BadgeCheck, Building2, Megaphone, MapPin, Users } from 'lucide-react';
 import { useState } from 'react';
-import { apiFetch, ApiError } from '../api/client';
-import { BLOOD_GROUPS, COMPONENT_LABELS, timeAgo, type BloodComponent, type BloodGroup } from '../api/types';
+import { useTranslation } from 'react-i18next';
+import { apiFetch } from '../api/client';
+import { BLOOD_GROUPS, type BloodComponent, type BloodGroup } from '../api/types';
+import { formatTimeAgo, translateApiError, translateComponent, translateFlagReason } from '../i18n/format';
 import { UrgencyBadge } from './DonorAlerts';
 
 interface OrgRequest {
@@ -28,9 +30,12 @@ interface OrgRequest {
 
 /** Staff view: verify nearby open requests (lets the search widen) and send low-stock donor appeals. */
 export function OrgRequestsPanel({ orgId }: { orgId: string }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [appealGroup, setAppealGroup] = useState<BloodGroup>('O-');
-  const [appealMsg, setAppealMsg] = useState<string | null>(null);
+  const [appealState, setAppealState] = useState<{ type: 'sent'; count: number } | { type: 'err'; err: unknown } | null>(
+    null,
+  );
 
   const requestsQuery = useQuery({
     queryKey: ['org-admin', 'blood-requests', orgId],
@@ -51,8 +56,8 @@ export function OrgRequestsPanel({ orgId }: { orgId: string }) {
         method: 'POST',
         body: JSON.stringify({ bloodGroup: appealGroup }),
       }),
-    onSuccess: (d) => setAppealMsg(`Appeal sent to ${d.notified} eligible donor(s) within 10 km.`),
-    onError: (err) => setAppealMsg(err instanceof ApiError ? err.message : 'Could not send appeal.'),
+    onSuccess: (d) => setAppealState({ type: 'sent', count: d.notified }),
+    onError: (err) => setAppealState({ type: 'err', err }),
   });
 
   const list = requestsQuery.data?.requests ?? [];
@@ -61,14 +66,14 @@ export function OrgRequestsPanel({ orgId }: { orgId: string }) {
     <div className="hh-grid-2" style={{ alignItems: 'start' }}>
       <section className="hh-card hh-stack">
         <div className="hh-between">
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Open requests near you</h2>
+          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('orgRequests.title')}</h2>
           <span className="hh-badge hh-badge-neutral">{list.length}</span>
         </div>
         <p className="hh-muted" style={{ margin: 0, fontSize: '0.84rem' }}>
-          Verify a request after checking the hospital slip. Unverified requests reach only donors within 3 km.
+          {t('orgRequests.subtitle')}
         </p>
         {list.length === 0 ? (
-          <p className="hh-muted" style={{ margin: 0 }}>No open requests within 40 km.</p>
+          <p className="hh-muted" style={{ margin: 0 }}>{t('orgRequests.empty')}</p>
         ) : (
           list.map((r) => (
             <div key={r.id} className={`hh-request-card ${r.isSos ? 'is-sos' : ''}`}>
@@ -77,28 +82,33 @@ export function OrgRequestsPanel({ orgId }: { orgId: string }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="hh-between" style={{ gap: 6 }}>
                     <strong>
-                      {r.unitsFulfilled}/{r.unitsNeeded} units · {COMPONENT_LABELS[r.component]}
+                      {r.unitsFulfilled}/{t('common.unitCount', { count: r.unitsNeeded })} · {translateComponent(r.component, t)}
                     </strong>
                     <UrgencyBadge urgency={r.urgency} isSos={r.isSos} />
                   </div>
                   <div className="hh-meta">
                     <span><Building2 size={13} /> {r.hospitalName}</span>
-                    <span><MapPin size={13} /> {r.distanceKm} km</span>
-                    <span><Users size={13} /> {r.acceptedCount} accepted</span>
-                    <span>{timeAgo(r.createdAt)}</span>
+                    <span><MapPin size={13} /> {t('common.kmValue', { km: r.distanceKm })}</span>
+                    <span><Users size={13} /> {t('common.acceptedCountLabel', { count: r.acceptedCount })}</span>
+                    <span>{formatTimeAgo(r.createdAt, t)}</span>
                   </div>
-                  {r.patientName && <div style={{ fontSize: '0.84rem', marginTop: 4 }}>Patient: {r.patientName}</div>}
+                  {r.patientName && (
+                    <div style={{ fontSize: '0.84rem', marginTop: 4 }}>
+                      {t('orgRequests.patientPrefix')} {r.patientName}
+                    </div>
+                  )}
                   {r.notes && <div className="hh-muted" style={{ fontSize: '0.84rem' }}>{r.notes}</div>}
                 </div>
               </div>
               {r.flagged && (
                 <div className="hh-alert hh-alert-warning" style={{ padding: '6px 10px', fontSize: '0.8rem' }}>
-                  <AlertTriangle size={14} /> Flagged: {r.flagReasons.map((f) => f.replace('_', ' ').toLowerCase()).join(', ')}
+                  <AlertTriangle size={14} /> {t('orgRequests.flaggedPrefix')}{' '}
+                  {r.flagReasons.map((f) => translateFlagReason(f, t)).join(', ')}
                 </div>
               )}
               {r.isVerified ? (
                 <span className="hh-badge hh-badge-success" style={{ alignSelf: 'flex-start' }}>
-                  <BadgeCheck size={13} /> Verified
+                  <BadgeCheck size={13} /> {t('common.verified')}
                 </span>
               ) : (
                 <button
@@ -108,7 +118,7 @@ export function OrgRequestsPanel({ orgId }: { orgId: string }) {
                   disabled={verify.isPending}
                   onClick={() => verify.mutate(r.id)}
                 >
-                  <BadgeCheck size={14} /> Verify request
+                  <BadgeCheck size={14} /> {t('orgRequests.verifyBtn')}
                 </button>
               )}
             </div>
@@ -119,10 +129,10 @@ export function OrgRequestsPanel({ orgId }: { orgId: string }) {
       <section className="hh-card hh-stack">
         <div className="hh-row">
           <Megaphone size={20} color="var(--hh-primary)" />
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Low stock? Send a donor appeal</h2>
+          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('orgRequests.appealTitle')}</h2>
         </div>
         <p className="hh-muted" style={{ margin: 0, fontSize: '0.84rem' }}>
-          Alerts eligible, available donors within 10 km (weekly alert limit respected).
+          {t('orgRequests.appealSubtitle')}
         </p>
         <div className="hh-group-grid">
           {BLOOD_GROUPS.map((g) => (
@@ -136,9 +146,15 @@ export function OrgRequestsPanel({ orgId }: { orgId: string }) {
             </button>
           ))}
         </div>
-        {appealMsg && <div className="hh-alert hh-alert-info">{appealMsg}</div>}
+        {appealState && (
+          <div className="hh-alert hh-alert-info">
+            {appealState.type === 'sent'
+              ? t('orgRequests.appealSent', { count: appealState.count })
+              : translateApiError(appealState.err, t, 'errors.sendAppeal')}
+          </div>
+        )}
         <button type="button" className="hh-btn hh-btn-primary" disabled={appeal.isPending} onClick={() => appeal.mutate()}>
-          <Megaphone size={16} /> Send {appealGroup} appeal
+          <Megaphone size={16} /> {t('orgRequests.sendAppealBtn', { group: appealGroup })}
         </button>
       </section>
     </div>

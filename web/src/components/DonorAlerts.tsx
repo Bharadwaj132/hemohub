@@ -1,17 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, Building2, Lock, MapPin, MessageCircle, Phone, QrCode, Undo2, X } from 'lucide-react';
 import { useState } from 'react';
-import { apiFetch, ApiError } from '../api/client';
-import { COMPONENT_LABELS, timeAgo, type DonorAlert } from '../api/types';
+import { useTranslation } from 'react-i18next';
+import { apiFetch } from '../api/client';
+import type { DonorAlert } from '../api/types';
+import { formatTimeAgo, translateApiError, translateComponent, translateUrgency } from '../i18n/format';
 import { ReportBlock } from './ReportBlock';
 
 type Action = 'SHARE' | 'PRIVATE' | 'DECLINE' | 'WITHDRAW';
 
 export function UrgencyBadge({ urgency, isSos }: { urgency: string; isSos?: boolean }) {
-  if (isSos) return <span className="hh-badge hh-badge-sos">SOS</span>;
-  if (urgency === 'CRITICAL') return <span className="hh-badge hh-badge-danger">Critical</span>;
-  if (urgency === 'URGENT') return <span className="hh-badge hh-badge-warning">Urgent</span>;
-  return <span className="hh-badge hh-badge-neutral">Planned</span>;
+  const { t } = useTranslation();
+  const label = translateUrgency(urgency, isSos, t);
+  if (isSos) return <span className="hh-badge hh-badge-sos">{label}</span>;
+  if (urgency === 'CRITICAL') return <span className="hh-badge hh-badge-danger">{label}</span>;
+  if (urgency === 'URGENT') return <span className="hh-badge hh-badge-warning">{label}</span>;
+  return <span className="hh-badge hh-badge-neutral">{label}</span>;
 }
 
 /** Donor's incoming request alerts: share number, keep private (chat), or can't donate. */
@@ -22,6 +26,7 @@ export function DonorAlerts({
   onShowPass: (contactRequestId: string) => void;
   onChat: (contactRequestId: string, title: string) => void;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
 
@@ -40,7 +45,7 @@ export function DonorAlerts({
       void queryClient.invalidateQueries({ queryKey: ['feed'] });
       void queryClient.invalidateQueries({ queryKey: ['requests'] });
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : 'Could not send your answer.'),
+    onError: (err) => setError(translateApiError(err, t, 'errors.respondAnswer')),
   });
 
   const alerts = alertsQuery.data?.alerts ?? [];
@@ -54,25 +59,26 @@ export function DonorAlerts({
             <BellRing size={18} />
           </span>
           <div>
-            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Requests for you</h2>
+            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('donorAlerts.title')}</h2>
             <span className="hh-muted" style={{ fontSize: '0.82rem' }}>
-              Max 3 alerts a week · only when you're eligible and nearby
+              {t('donorAlerts.subtitle')}
             </span>
           </div>
         </div>
-        {open.length > 0 && <span className="hh-badge hh-badge-danger">{open.length} active</span>}
+        {open.length > 0 && <span className="hh-badge hh-badge-danger">{t('donorAlerts.activeCount', { count: open.length })}</span>}
       </div>
 
       {error && <div className="hh-alert hh-alert-danger">{error}</div>}
 
       {open.length === 0 ? (
         <p className="hh-muted" style={{ margin: 0 }}>
-          No active requests right now. We'll alert you when someone nearby needs your group.
+          {t('donorAlerts.empty')}
         </p>
       ) : (
         open.map((a) => {
           const r = a.request;
           const accepted = a.responseStatus === 'ACCEPTED_SHARE' || a.responseStatus === 'ACCEPTED_PRIVATE';
+          const remaining = Math.max(1, r.unitsNeeded - r.unitsFulfilled);
           return (
             <div key={a.responseId} className={`hh-request-card ${r.isSos ? 'is-sos' : ''}`}>
               <div className="hh-row" style={{ alignItems: 'flex-start', gap: 14 }}>
@@ -80,15 +86,14 @@ export function DonorAlerts({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="hh-between" style={{ gap: 6 }}>
                     <strong>
-                      {r.unitsNeeded - r.unitsFulfilled} unit{r.unitsNeeded - r.unitsFulfilled > 1 ? 's' : ''} ·{' '}
-                      {COMPONENT_LABELS[r.component]}
+                      {t('common.unitCount', { count: remaining })} · {translateComponent(r.component, t)}
                     </strong>
                     <UrgencyBadge urgency={r.urgency} isSos={r.isSos} />
                   </div>
                   <div className="hh-meta">
                     <span><Building2 size={13} /> {r.hospitalName}</span>
-                    <span><MapPin size={13} /> {a.distanceKm} km</span>
-                    <span>{timeAgo(a.alertedAt)}</span>
+                    <span><MapPin size={13} /> {t('common.kmValue', { km: a.distanceKm })}</span>
+                    <span>{formatTimeAgo(a.alertedAt, t)}</span>
                   </div>
                   {r.notes && <p style={{ margin: '6px 0 0', fontSize: '0.86rem' }}>{r.notes}</p>}
                 </div>
@@ -99,7 +104,9 @@ export function DonorAlerts({
                   <div className="hh-alert hh-alert-success" style={{ padding: '8px 12px' }}>
                     {a.responseStatus === 'ACCEPTED_SHARE' ? <Phone size={15} /> : <Lock size={15} />}
                     <span>
-                      You accepted · {a.responseStatus === 'ACCEPTED_SHARE' ? 'number shared' : 'number private, chat only'}
+                      {a.responseStatus === 'ACCEPTED_SHARE'
+                        ? t('donorAlerts.acceptedShare')
+                        : t('donorAlerts.acceptedPrivate')}
                     </span>
                   </div>
                   <div className="hh-row" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -110,14 +117,14 @@ export function DonorAlerts({
                           className="hh-btn hh-btn-sm hh-btn-primary"
                           onClick={() => onShowPass(a.contactRequestId!)}
                         >
-                          <QrCode size={14} /> QR pass for this request
+                          <QrCode size={14} /> {t('donorAlerts.qrPassBtn')}
                         </button>
                         <button
                           type="button"
                           className="hh-btn hh-btn-sm hh-btn-secondary"
                           onClick={() => onChat(a.contactRequestId!, `${a.requesterName} · ${r.hospitalName}`)}
                         >
-                          <MessageCircle size={14} /> Chat
+                          <MessageCircle size={14} /> {t('donor.chatBtn')}
                         </button>
                       </>
                     )}
@@ -127,9 +134,9 @@ export function DonorAlerts({
                       disabled={respond.isPending}
                       onClick={() => respond.mutate({ id: r.id, action: 'WITHDRAW' })}
                     >
-                      <Undo2 size={14} /> Withdraw
+                      <Undo2 size={14} /> {t('donorAlerts.withdrawBtn')}
                     </button>
-                    <ReportBlock userId={r.requesterId} bloodRequestId={r.id} label="requester" />
+                    <ReportBlock userId={r.requesterId} bloodRequestId={r.id} label={t('donorAlerts.requesterLabel')} />
                   </div>
                 </div>
               ) : (
@@ -140,7 +147,7 @@ export function DonorAlerts({
                     disabled={respond.isPending}
                     onClick={() => respond.mutate({ id: r.id, action: 'SHARE' })}
                   >
-                    <Phone size={15} /> Yes, share my number
+                    <Phone size={15} /> {t('donorAlerts.shareNumberBtn')}
                   </button>
                   <button
                     type="button"
@@ -148,7 +155,7 @@ export function DonorAlerts({
                     disabled={respond.isPending}
                     onClick={() => respond.mutate({ id: r.id, action: 'PRIVATE' })}
                   >
-                    <Lock size={15} /> Yes, keep it private
+                    <Lock size={15} /> {t('donorAlerts.keepPrivateBtn')}
                   </button>
                   <button
                     type="button"
@@ -156,7 +163,7 @@ export function DonorAlerts({
                     disabled={respond.isPending}
                     onClick={() => respond.mutate({ id: r.id, action: 'DECLINE' })}
                   >
-                    <X size={15} /> Can't donate
+                    <X size={15} /> {t('donorAlerts.cantDonateBtn')}
                   </button>
                 </div>
               )}

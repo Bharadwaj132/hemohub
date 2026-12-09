@@ -4,12 +4,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
-import { COMPONENT_LABELS, timeAgo, type BloodRequest, type SentContactRequest } from '../api/types';
+import type { BloodRequest, SentContactRequest } from '../api/types';
 import { UrgencyBadge } from '../components/DonorAlerts';
 import { ChatDrawer } from '../components/ChatDrawer';
 import { useAuth } from '../context/useAuth';
+import { formatTimeAgo, translateComponent, translateStatus } from '../i18n/format';
 
 function MyBloodRequests() {
+  const { t } = useTranslation();
   const query = useQuery({
     queryKey: ['blood-requests', 'mine'],
     queryFn: () => apiFetch<{ requests: BloodRequest[] }>('/blood-requests/mine'),
@@ -20,15 +22,15 @@ function MyBloodRequests() {
   return (
     <section className="hh-stack" style={{ gap: 12 }}>
       <div className="hh-between">
-        <h2 className="hh-section-title">Blood requests</h2>
+        <h2 className="hh-section-title">{t('requests.bloodRequestsTitle')}</h2>
         <Link to="/request/new" className="hh-btn hh-btn-sm hh-btn-primary">
-          <PlusCircle size={15} /> Request blood
+          <PlusCircle size={15} /> {t('nav.requestBlood')}
         </Link>
       </div>
       {query.isPending ? (
-        <div className="hh-card hh-muted">Loading…</div>
+        <div className="hh-card hh-muted">{t('common.loading')}</div>
       ) : list.length === 0 ? (
-        <div className="hh-card hh-muted">No blood requests yet. Post one and we'll alert eligible donors nearby.</div>
+        <div className="hh-card hh-muted">{t('requests.noBloodRequests')}</div>
       ) : (
         <div className="hh-grid-2">
           {list.map((r) => {
@@ -39,23 +41,35 @@ function MyBloodRequests() {
                   <span className="hh-blood-drop">{r.bloodGroup}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="hh-between" style={{ gap: 6 }}>
-                      <strong>{r.unitsNeeded} unit{r.unitsNeeded > 1 ? 's' : ''} · {COMPONENT_LABELS[r.component]}</strong>
+                      <strong>
+                        {t('common.unitCount', { count: r.unitsNeeded })} · {translateComponent(r.component, t)}
+                      </strong>
                       {r.status === 'OPEN' ? (
                         <UrgencyBadge urgency={r.urgency} isSos={r.isSos} />
                       ) : (
-                        <span className={`hh-badge ${r.status === 'FULFILLED' ? 'hh-badge-success' : 'hh-badge-neutral'}`}>{r.status}</span>
+                        <span className={`hh-badge ${r.status === 'FULFILLED' ? 'hh-badge-success' : 'hh-badge-neutral'}`}>
+                          {translateStatus(r.status, t)}
+                        </span>
                       )}
                     </div>
                     <div className="hh-meta">
                       <span><Building2 size={13} /> {r.hospitalName}</span>
-                      <span>{timeAgo(r.createdAt)}</span>
+                      <span>{formatTimeAgo(r.createdAt, t)}</span>
                     </div>
                   </div>
                 </div>
                 <div>
                   <div className="hh-between" style={{ fontSize: '0.8rem', marginBottom: 4 }}>
-                    <span>{r.unitsFulfilled} of {r.unitsNeeded} units · {r.acceptedCount ?? 0} donor(s) coming</span>
-                    <span className="hh-row" style={{ gap: 2, color: 'var(--hh-primary)', fontWeight: 600 }}>Track <ArrowRight size={13} /></span>
+                    <span>
+                      {t('requests.unitsOfUnits', {
+                        fulfilled: r.unitsFulfilled,
+                        needed: r.unitsNeeded,
+                        accepted: r.acceptedCount ?? 0,
+                      })}
+                    </span>
+                    <span className="hh-row" style={{ gap: 2, color: 'var(--hh-primary)', fontWeight: 600 }}>
+                      {t('common.track')} <ArrowRight size={13} />
+                    </span>
                   </div>
                   <div className="hh-progress"><span style={{ width: `${pct}%` }} /></div>
                 </div>
@@ -84,9 +98,9 @@ export function RequestsPage() {
     return (
       <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
         <h1 style={{ marginTop: 0 }}>{t('requests.title')}</h1>
-        <p className="hh-muted">Sign in with OTP to send contact requests and view donor approvals.</p>
+        <p className="hh-muted">{t('requests.signInGate')}</p>
         <Link to="/login" state={{ from: '/requests' }} className="hh-btn hh-btn-primary">
-          Sign In with OTP
+          {t('requests.signInBtn')}
         </Link>
       </div>
     );
@@ -102,21 +116,21 @@ export function RequestsPage() {
           </p>
         </div>
         <Link to="/search" className="hh-btn hh-btn-primary">
-          <Search size={17} /> Find Donors
+          <Search size={17} /> {t('requests.findDonorsBtn')}
         </Link>
       </div>
 
       <MyBloodRequests />
 
-      <h2 className="hh-section-title">Direct donor contact requests</h2>
+      <h2 className="hh-section-title">{t('requests.directRequestsTitle')}</h2>
 
       {sentQuery.isPending ? (
-        <div className="hh-card">Loading your requests…</div>
+        <div className="hh-card">{t('requests.loadingRequests')}</div>
       ) : (sentQuery.data?.requests?.length ?? 0) === 0 ? (
         <div className="hh-card">
           <p style={{ marginTop: 0 }}>{t('requests.empty')}</p>
           <Link to="/search" className="hh-btn hh-btn-secondary">
-            Search Nearby Blood &amp; Donors
+            {t('requests.searchNearbyBtn')}
           </Link>
         </div>
       ) : (
@@ -151,13 +165,14 @@ export function RequestsPage() {
                     ) : (
                       <XCircle size={13} />
                     )}
-                    {r.status}
+                    {translateStatus(r.status, t)}
                   </span>
                 </div>
 
                 <div style={{ fontSize: '0.9rem' }}>
                   <div>
-                    <strong>Hospital:</strong> {r.hospitalName} ({r.unitsNeeded} unit{r.unitsNeeded > 1 ? 's' : ''})
+                    <strong>{t('requests.hospitalPrefix')}</strong> {r.hospitalName} (
+                    {t('common.unitCount', { count: r.unitsNeeded })})
                   </div>
                   {r.notes && (
                     <div className="hh-muted" style={{ marginTop: 2 }}>
@@ -169,8 +184,8 @@ export function RequestsPage() {
                 {approved && !r.donorPhone && r.sharesPhone === false ? (
                   <div className="hh-alert hh-alert-success hh-between">
                     <div>
-                      <div style={{ fontWeight: 700 }}>Donor accepted · number private</div>
-                      <div style={{ fontSize: '0.86rem' }}>Coordinate safely in chat.</div>
+                      <div style={{ fontWeight: 700 }}>{t('requests.acceptedPrivateTitle')}</div>
+                      <div style={{ fontSize: '0.86rem' }}>{t('requests.acceptedPrivateBody')}</div>
                     </div>
                     <button
                       type="button"
@@ -183,12 +198,12 @@ export function RequestsPage() {
                 ) : approved && r.donorPhone ? (
                   <div className="hh-alert hh-alert-success hh-between">
                     <div>
-                      <div style={{ fontWeight: 700 }}>Contact Unlocked</div>
+                      <div style={{ fontWeight: 700 }}>{t('requests.contactUnlockedTitle')}</div>
                       <div style={{ fontSize: '0.92rem' }}>{r.donorPhone}</div>
                     </div>
                     <div className="hh-row">
                       <a href={`tel:${r.donorPhone}`} className="hh-btn hh-btn-sm hh-btn-success">
-                        <Phone size={14} /> Call
+                        <Phone size={14} /> {t('common.call')}
                       </a>
                       <button
                         type="button"
@@ -209,8 +224,8 @@ export function RequestsPage() {
                     <Lock size={16} style={{ flexShrink: 0, marginTop: 2 }} />
                     <span>
                       {r.status === 'PENDING'
-                        ? 'Waiting for donor approval. Contact number stays hidden until approved.'
-                        : 'Donor phone number is not accessible for this request.'}
+                        ? t('requests.waitingApproval')
+                        : t('requests.phoneNotAccessible')}
                     </span>
                   </div>
                 )}

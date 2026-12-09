@@ -3,11 +3,11 @@ export function mapsUrl(hospital: string, area: string) {
 }
 
 /** Shares the public request page (native share sheet, else WhatsApp). */
-export async function shareRequest(id: string, text: string) {
+export async function shareRequest(id: string, text: string, title = 'Hemohub') {
   const url = `${window.location.origin}/r/${id}`;
   if (navigator.share) {
     try {
-      await navigator.share({ title: 'Hemohub blood request', text, url });
+      await navigator.share({ title, text, url });
       return;
     } catch {
       /* user closed the share sheet */

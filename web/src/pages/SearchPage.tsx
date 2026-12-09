@@ -19,7 +19,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { apiFetch, ApiError } from '../api/client';
+import { apiFetch } from '../api/client';
 import {
   BLOOD_GROUPS,
   COMPONENTS,
@@ -33,6 +33,7 @@ import { AreaSearchInput } from '../components/AreaSearchInput';
 import { SearchMap } from '../components/SearchMap';
 import { useAuth } from '../context/useAuth';
 import { getLanguageNativeName, setAppLanguage, type LanguageCode } from '../i18n';
+import { translateApiError, translateComponent } from '../i18n/format';
 
 export function SearchPage() {
   const { t, i18n } = useTranslation();
@@ -78,7 +79,7 @@ export function SearchPage() {
   const [notes, setNotes] = useState('');
   const [consentChecked, setConsentChecked] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
-  const [requestSuccessMsg, setRequestSuccessMsg] = useState<string | null>(null);
+  const [requestSent, setRequestSent] = useState(false);
 
   const searchQuery = useQuery({
     queryKey: ['search', submittedParams],
@@ -122,14 +123,12 @@ export function SearchPage() {
       setConsentChecked(false);
       setNotes('');
       setRequestError(null);
-      setRequestSuccessMsg(
-        'Contact request sent! The donor received an in-app & simulated WhatsApp/SMS approval link.',
-      );
+      setRequestSent(true);
       void queryClient.invalidateQueries({ queryKey: ['search'] });
       void queryClient.invalidateQueries({ queryKey: ['requests'] });
     },
     onError: (err) => {
-      setRequestError(err instanceof ApiError ? err.message : 'Could not send request.');
+      setRequestError(translateApiError(err, t, 'errors.sendRequest'));
     },
   });
 
@@ -161,7 +160,7 @@ export function SearchPage() {
 
   const handleUseGps = (coords: { lat: number; lng: number }) => {
     setGpsCoords(coords);
-    setAreaText('My Current GPS Location');
+    setAreaText(t('search.currentGpsLocation'));
     triggerSearch({ area: '', lat: coords.lat, lng: coords.lng });
   };
 
@@ -176,30 +175,31 @@ export function SearchPage() {
 
   const data = searchQuery.data;
   const suggestedLang = data?.origin.suggestedLang;
+  const activeLang = (i18n.language || 'en').split('-')[0];
   const showLangSuggestion =
     Boolean(data) &&
     !dismissedLangPrompt &&
     suggestedLang &&
     suggestedLang !== 'en' &&
-    i18n.language !== suggestedLang;
+    activeLang !== suggestedLang;
 
   const renderBankCard = (bank: SearchResponse['bloodBanks'][number]) => (
     <article key={`bank-${bank.id}`} className="hh-card hh-stack" style={{ gap: 10 }}>
       <div className="hh-between">
         <div className="hh-row" style={{ flexWrap: 'wrap' }}>
           <span className="hh-badge hh-badge-danger">
-            <Building2 size={14} /> Blood Bank
+            <Building2 size={14} /> {t('search.bloodBankBadge')}
           </span>
           {bank.source === 'eraktkosh_mock' && (
-            <span className="hh-badge hh-badge-info">Synced Stock</span>
+            <span className="hh-badge hh-badge-info">{t('search.syncedStock')}</span>
           )}
           {bank.isVerified && (
             <span className="hh-badge hh-badge-success">
-              <CheckCircle2 size={13} /> Verified
+              <CheckCircle2 size={13} /> {t('common.verified')}
             </span>
           )}
         </div>
-        <strong style={{ color: 'var(--hh-primary)' }}>{bank.distanceKm} km</strong>
+        <strong style={{ color: 'var(--hh-primary)' }}>{t('common.kmValue', { km: bank.distanceKm })}</strong>
       </div>
 
       <div>
@@ -216,7 +216,7 @@ export function SearchPage() {
             key={`${inv.bloodGroup}-${inv.component}`}
             className={`hh-badge ${inv.bloodGroup === bloodGroup ? 'hh-badge-danger' : 'hh-badge-neutral'}`}
           >
-            {inv.bloodGroup} · {inv.component}: {inv.unitsAvailable}u
+            {inv.bloodGroup} · {translateComponent(inv.component, t)}: {t('common.unitsShort', { count: inv.unitsAvailable })}
           </span>
         ))}
       </div>
@@ -236,7 +236,7 @@ export function SearchPage() {
           rel="noreferrer"
           className="hh-btn hh-btn-sm hh-btn-secondary"
         >
-          <Navigation size={14} /> Directions
+          <Navigation size={14} /> {t('common.directions')}
         </a>
       </div>
     </article>
@@ -248,13 +248,13 @@ export function SearchPage() {
         <div className="hh-row" style={{ flexWrap: 'wrap' }}>
           <span className="hh-blood-pill">{donor.bloodGroup}</span>
           <span className="hh-badge hh-badge-info">
-            <UserCheck size={13} /> Eligible Donor
+            <UserCheck size={13} /> {t('search.eligibleDonorBadge')}
           </span>
           {donor.matchType === 'COMPATIBLE' && (
-            <span className="hh-badge hh-badge-warning">Compatible Match</span>
+            <span className="hh-badge hh-badge-warning">{t('search.compatibleMatch')}</span>
           )}
         </div>
-        <strong style={{ color: 'var(--hh-tertiary)' }}>~{donor.distanceKm} km</strong>
+        <strong style={{ color: 'var(--hh-tertiary)' }}>{t('common.approxKmValue', { km: donor.distanceKm })}</strong>
       </div>
 
       <div className="hh-between">
@@ -263,7 +263,7 @@ export function SearchPage() {
             {donor.unlockedName ?? donor.alias}
           </h3>
           <div className="hh-muted" style={{ fontSize: '0.88rem' }}>
-            Area: {donor.locality}, {donor.city} (~1 km privacy grid)
+            {t('search.areaPrivacyGrid', { locality: donor.locality, city: donor.city })}
           </div>
         </div>
         <div className="hh-row" style={{ gap: 6 }}>
@@ -271,7 +271,7 @@ export function SearchPage() {
             <Star size={13} /> {donor.starsCount}
           </span>
           <span className="hh-badge hh-badge-neutral">
-            <Award size={13} /> {donor.donationCount} donations
+            <Award size={13} /> {t('search.donationsCount', { count: donor.donationCount })}
           </span>
         </div>
       </div>
@@ -291,7 +291,7 @@ export function SearchPage() {
                 className="hh-btn hh-btn-sm hh-btn-secondary"
                 onClick={() => navigate('/requests')}
               >
-                Open Chat
+                {t('search.openChat')}
               </button>
             </div>
           </>
@@ -305,7 +305,7 @@ export function SearchPage() {
               className="hh-btn hh-btn-sm hh-btn-secondary"
               onClick={() => navigate('/requests')}
             >
-              Track Request
+              {t('search.trackRequest')}
             </button>
           </>
         ) : (
@@ -356,21 +356,21 @@ export function SearchPage() {
               className="hh-btn hh-btn-sm hh-btn-secondary"
               onClick={() => setDismissedLangPrompt(true)}
             >
-              Keep English
+              {t('search.keepEnglish')}
             </button>
           </div>
         </div>
       )}
 
-      {requestSuccessMsg && (
+      {requestSent && (
         <div className="hh-alert hh-alert-success hh-between" role="status">
-          <span>{requestSuccessMsg}</span>
+          <span>{t('search.requestSentSuccess')}</span>
           <button
             type="button"
             className="hh-btn hh-btn-sm hh-btn-secondary"
-            onClick={() => setRequestSuccessMsg(null)}
+            onClick={() => setRequestSent(false)}
           >
-            Dismiss
+            {t('common.dismiss')}
           </button>
         </div>
       )}
@@ -406,7 +406,7 @@ export function SearchPage() {
         </div>
 
         <div>
-          <span className="hh-label">Search Area (Manual Locality or GPS Nearby)</span>
+          <span className="hh-label">{t('search.areaLabel')}</span>
           <AreaSearchInput
             value={areaText}
             onChangeText={(txt) => {
@@ -433,10 +433,10 @@ export function SearchPage() {
                 triggerSearch({ component: val });
               }}
             >
-              <option value="">All Components</option>
+              <option value="">{t('common.allComponents')}</option>
               {COMPONENTS.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {translateComponent(c, t)}
                 </option>
               ))}
             </select>
@@ -458,7 +458,7 @@ export function SearchPage() {
             >
               {[5, 10, 25, 50, 100].map((r) => (
                 <option key={r} value={r}>
-                  Within {r} km
+                  {t('common.withinKm', { km: r })}
                 </option>
               ))}
             </select>
@@ -493,18 +493,18 @@ export function SearchPage() {
       </div>
 
       {searchQuery.isPending ? (
-        <div className="hh-card">Searching nearby blood banks and eligible donors…</div>
+        <div className="hh-card">{t('search.searching')}</div>
       ) : searchQuery.isError ? (
         <div className="hh-alert hh-alert-danger">
-          {(searchQuery.error as Error).message || 'Could not load search results.'}
+          {translateApiError(searchQuery.error, t, 'errors.loadSearch')}
         </div>
       ) : data ? (
         <div className="hh-stack">
           <div className="hh-between">
             <div>
-              <strong>Origin: {data.origin.label}</strong>
+              <strong>{t('search.originSummary', { label: data.origin.label })}</strong>
               <span className="hh-muted" style={{ marginLeft: 8, fontSize: '0.88rem' }}>
-                {data.counts.bloodBanks} blood banks · {data.counts.donors} eligible donors
+                {t('search.countsSummary', { banks: data.counts.bloodBanks, donors: data.counts.donors })}
               </span>
             </div>
 
@@ -566,24 +566,24 @@ export function SearchPage() {
             className="hh-modal"
             role="dialog"
             aria-modal="true"
-            aria-label="Request Donor Contact"
+            aria-label={t('search.modalAria')}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="hh-between" style={{ marginBottom: 12 }}>
-              <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Request Contact Consent</h2>
+              <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('search.modalTitle')}</h2>
               <button
                 type="button"
                 className="hh-icon-btn"
                 onClick={() => setRequestTarget(null)}
-                aria-label="Close"
+                aria-label={t('common.close')}
               >
                 <X size={18} />
               </button>
             </div>
 
             <p className="hh-muted" style={{ marginTop: 0, fontSize: '0.9rem' }}>
-              Requesting <strong>{requestTarget.alias}</strong> ({requestTarget.bloodGroup}) near{' '}
-              <strong>{requestTarget.locality}</strong>. Their phone number stays hidden until they approve.
+              {t('search.modalDescPrefix')} <strong>{requestTarget.alias}</strong> ({requestTarget.bloodGroup}){' '}
+              {t('search.modalDescMid')} <strong>{requestTarget.locality}</strong>. {t('search.modalDescSuffix')}
             </p>
 
             {requestError && (
@@ -601,13 +601,13 @@ export function SearchPage() {
             >
               <div>
                 <label className="hh-label" htmlFor="req-hospital">
-                  Hospital / Centre Name
+                  {t('search.hospitalLabel')}
                 </label>
                 <input
                   id="req-hospital"
                   type="text"
                   className="hh-input"
-                  placeholder="e.g. KIMS Hospital, Kondapur"
+                  placeholder={t('search.hospitalPlaceholder')}
                   value={hospitalName}
                   onChange={(e) => setHospitalName(e.target.value)}
                   required
@@ -617,7 +617,7 @@ export function SearchPage() {
               <div className="hh-grid-2">
                 <div>
                   <label className="hh-label" htmlFor="req-units">
-                    Units Needed
+                    {t('search.unitsLabel')}
                   </label>
                   <input
                     id="req-units"
@@ -631,7 +631,7 @@ export function SearchPage() {
                 </div>
                 <div>
                   <label className="hh-label" htmlFor="req-urgency">
-                    Urgency
+                    {t('search.urgencyLabel')}
                   </label>
                   <select
                     id="req-urgency"
@@ -639,20 +639,20 @@ export function SearchPage() {
                     value={urgency}
                     onChange={(e) => setUrgency(e.target.value as 'NORMAL' | 'URGENT')}
                   >
-                    <option value="URGENT">Urgent (Within 24h)</option>
-                    <option value="NORMAL">Scheduled / Planned</option>
+                    <option value="URGENT">{t('search.urgencyUrgent')}</option>
+                    <option value="NORMAL">{t('search.urgencyNormal')}</option>
                   </select>
                 </div>
               </div>
 
               <div>
                 <label className="hh-label" htmlFor="req-notes">
-                  Notes for Donor (optional)
+                  {t('search.notesLabel')}
                 </label>
                 <textarea
                   id="req-notes"
                   className="hh-textarea"
-                  placeholder="Ward / requirement details..."
+                  placeholder={t('search.notesPlaceholder')}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                 />
@@ -666,7 +666,7 @@ export function SearchPage() {
                   required
                 />
                 <span style={{ fontSize: '0.88rem' }}>
-                  I confirm this blood request is genuine and consent to sharing my name and phone number with this donor if they approve.
+                  {t('search.consentText')}
                 </span>
               </label>
 
@@ -676,7 +676,7 @@ export function SearchPage() {
                 disabled={sendContactRequest.isPending || !consentChecked}
               >
                 <Send size={16} />{' '}
-                {sendContactRequest.isPending ? 'Sending Request…' : 'Send Contact Request'}
+                {sendContactRequest.isPending ? t('search.sendingRequestBtn') : t('search.sendRequestBtn')}
               </button>
             </form>
           </div>

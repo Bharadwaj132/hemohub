@@ -15,21 +15,24 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { apiFetch, ApiError } from '../api/client';
-import { COMPONENT_LABELS, timeAgo, type BloodRequestDetail } from '../api/types';
+import { apiFetch } from '../api/client';
+import type { BloodRequestDetail } from '../api/types';
 import { ChatDrawer } from '../components/ChatDrawer';
 import { UrgencyBadge } from '../components/DonorAlerts';
 import { ReportBlock } from '../components/ReportBlock';
-
-const STATUS_LABEL: Record<string, string> = {
-  OPEN: 'Searching',
-  FULFILLED: 'Fulfilled',
-  CANCELLED: 'Cancelled',
-  EXPIRED: 'Expired',
-};
+import {
+  formatTimeAgo,
+  getDateLocale,
+  translateApiError,
+  translateComponent,
+  translateStatus,
+} from '../i18n/format';
 
 export function RequestTrackerPage() {
+  const { t, i18n } = useTranslation();
+  const locale = getDateLocale(i18n.language);
   const { id = '' } = useParams();
   const location = useLocation();
   const justCreated = Boolean((location.state as { justCreated?: boolean } | null)?.justCreated);
@@ -53,12 +56,12 @@ export function RequestTrackerPage() {
     },
   });
 
-  if (detailQuery.isPending) return <div className="hh-card">Loading request…</div>;
+  if (detailQuery.isPending) return <div className="hh-card">{t('tracker.loading')}</div>;
   if (detailQuery.isError || !detailQuery.data) {
     return (
       <div className="hh-card hh-empty">
-        <p>{detailQuery.error instanceof ApiError ? detailQuery.error.message : 'Request not found.'}</p>
-        <Link to="/requests" className="hh-btn hh-btn-secondary">Back to my requests</Link>
+        <p>{translateApiError(detailQuery.error, t, 'errors.requestNotFound')}</p>
+        <Link to="/requests" className="hh-btn hh-btn-secondary">{t('nav.requests')}</Link>
       </div>
     );
   }
@@ -70,12 +73,12 @@ export function RequestTrackerPage() {
   return (
     <div className="hh-page-narrow hh-stack" style={{ gap: 18 }}>
       <div className="hh-row">
-        <Link to="/requests" className="hh-icon-btn" aria-label="Back">
+        <Link to="/requests" className="hh-icon-btn" aria-label={t('common.back')}>
           <ArrowLeft size={18} />
         </Link>
-        <h1 className="hh-page-title" style={{ flex: 1 }}>Request tracker</h1>
+        <h1 className="hh-page-title" style={{ flex: 1 }}>{t('tracker.title')}</h1>
         <span className={`hh-badge ${open ? 'hh-badge-info' : r.status === 'FULFILLED' ? 'hh-badge-success' : 'hh-badge-neutral'}`}>
-          {STATUS_LABEL[r.status]}
+          {translateStatus(r.status, t)}
         </span>
       </div>
 
@@ -83,7 +86,10 @@ export function RequestTrackerPage() {
         <div className="hh-alert hh-alert-success">
           <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
           <span>
-            Request posted. {counts.alerted > 0 ? `${counts.alerted} eligible donor(s) alerted.` : 'No donors in range yet — check nearby stock below.'}
+            {t('tracker.postedPrefix')}{' '}
+            {counts.alerted > 0
+              ? t('tracker.donorsAlerted', { count: counts.alerted })
+              : t('tracker.noDonorsInRange')}
           </span>
         </div>
       )}
@@ -96,24 +102,26 @@ export function RequestTrackerPage() {
             <div className="hh-row" style={{ gap: 8, flexWrap: 'wrap' }}>
               <UrgencyBadge urgency={r.urgency} isSos={r.isSos} />
               {r.isVerified ? (
-                <span className="hh-badge hh-badge-success"><BadgeCheck size={13} /> Verified by blood centre</span>
+                <span className="hh-badge hh-badge-success"><BadgeCheck size={13} /> {t('tracker.verifiedByCentre')}</span>
               ) : (
-                <span className="hh-badge hh-badge-neutral"><Clock size={13} /> Awaiting verification</span>
+                <span className="hh-badge hh-badge-neutral"><Clock size={13} /> {t('tracker.awaitingVerification')}</span>
               )}
             </div>
             <h2 style={{ margin: '8px 0 2px', fontSize: '1.25rem' }}>
-              {r.unitsNeeded} unit{r.unitsNeeded > 1 ? 's' : ''} · {COMPONENT_LABELS[r.component]}
+              {t('common.unitCount', { count: r.unitsNeeded })} · {translateComponent(r.component, t)}
             </h2>
             <div className="hh-meta">
               <span><Building2 size={13} /> {r.hospitalName}</span>
               {r.areaLabel && <span><MapPin size={13} /> {r.areaLabel}</span>}
-              <span>{timeAgo(r.createdAt)}</span>
+              <span>{formatTimeAgo(r.createdAt, t)}</span>
             </div>
             {(r.patientFirstName || r.requiredDate) && (
               <div className="hh-meta">
-                {r.patientFirstName && <span>Patient: {r.patientFirstName} {r.patientLastName}</span>}
-                {r.attendeeFirstName && <span>Attendee: {r.attendeeFirstName} {r.attendeeLastName}</span>}
-                {r.requiredDate && <span>Needed by {new Date(r.requiredDate).toLocaleDateString()}</span>}
+                {r.patientFirstName && <span>{t('tracker.patientPrefix')} {r.patientFirstName} {r.patientLastName}</span>}
+                {r.attendeeFirstName && <span>{t('tracker.attendeePrefix')} {r.attendeeFirstName} {r.attendeeLastName}</span>}
+                {r.requiredDate && (
+                  <span>{t('tracker.neededByPrefix', { date: new Date(r.requiredDate).toLocaleDateString(locale) })}</span>
+                )}
               </div>
             )}
           </div>
@@ -121,24 +129,24 @@ export function RequestTrackerPage() {
 
         <div style={{ marginTop: 18 }}>
           <div className="hh-between" style={{ fontSize: '0.86rem', marginBottom: 6 }}>
-            <strong>{r.unitsFulfilled} of {r.unitsNeeded} units donated</strong>
-            <span className="hh-muted">{counts.accepted} donor{counts.accepted === 1 ? '' : 's'} coming</span>
+            <strong>{t('tracker.unitsDonated', { fulfilled: r.unitsFulfilled, needed: r.unitsNeeded })}</strong>
+            <span className="hh-muted">{t('tracker.donorsComing', { count: counts.accepted })}</span>
           </div>
           <div className="hh-progress"><span style={{ width: `${pct}%` }} /></div>
         </div>
 
         <div className="hh-tracker-stats">
-          <div><strong>{counts.alerted}</strong><span>Alerted</span></div>
-          <div><strong>{counts.accepted}</strong><span>Accepted</span></div>
-          <div><strong>{counts.declined}</strong><span>Can't donate</span></div>
-          <div><strong>{r.radiusKm} km</strong><span>Search radius</span></div>
+          <div><strong>{counts.alerted}</strong><span>{t('tracker.statAlerted')}</span></div>
+          <div><strong>{counts.accepted}</strong><span>{t('tracker.statAccepted')}</span></div>
+          <div><strong>{counts.declined}</strong><span>{t('tracker.statDeclined')}</span></div>
+          <div><strong>{t('common.kmValue', { km: r.radiusKm })}</strong><span>{t('tracker.statRadius')}</span></div>
         </div>
       </section>
 
       {r.flagged && !r.isVerified && (
         <div className="hh-alert hh-alert-warning">
           <AlertTriangle size={18} style={{ flexShrink: 0 }} />
-          <span>Your note mentions money or a phone number, so this request stays with the nearest donors until a blood centre verifies it.</span>
+          <span>{t('tracker.flaggedWarn')}</span>
         </div>
       )}
 
@@ -147,7 +155,7 @@ export function RequestTrackerPage() {
         <div className="hh-between">
           <div className="hh-row">
             <Radar size={18} color="var(--hh-primary)" />
-            <strong>Donor search waves</strong>
+            <strong>{t('tracker.wavesTitle')}</strong>
           </div>
           {open && (
             <button
@@ -155,9 +163,9 @@ export function RequestTrackerPage() {
               className="hh-btn hh-btn-sm hh-btn-soft"
               disabled={!r.canExpand || act.isPending}
               onClick={() => act.mutate('expand')}
-              title={r.canExpand ? 'Alert donors further away' : undefined}
+              title={r.canExpand ? t('tracker.widenSearchTitle') : undefined}
             >
-              <Radar size={14} /> Widen search
+              <Radar size={14} /> {t('tracker.widenSearch')}
             </button>
           )}
         </div>
@@ -167,27 +175,27 @@ export function RequestTrackerPage() {
               key={km}
               className={`hh-wave ${i <= r.wave ? 'done' : ''} ${i === r.wave && open ? 'current' : ''} ${i > r.maxWave ? 'locked' : ''}`}
             >
-              <span>{km} km</span>
+              <span>{t('common.kmValue', { km })}</span>
             </div>
           ))}
         </div>
         <p className="hh-muted" style={{ margin: 0, fontSize: '0.82rem' }}>
           {!open
-            ? 'Search closed.'
+            ? t('tracker.waveClosed')
             : r.wave >= 4
-              ? 'Searching the widest area (40 km).'
+              ? t('tracker.waveMax')
               : r.maxWave === 0
-                ? 'Held at 3 km until a blood centre verifies it.'
-                : 'Widens automatically to the next circle if not enough donors accept.'}
+                ? t('tracker.waveHeld')
+                : t('tracker.waveAuto')}
         </p>
       </section>
 
       {/* Accepted donors */}
       <section className="hh-card hh-stack">
-        <strong>Donors who said yes</strong>
+        <strong>{t('tracker.acceptedDonorsTitle')}</strong>
         {acceptedDonors.length === 0 ? (
           <p className="hh-muted" style={{ margin: 0, fontSize: '0.9rem' }}>
-            {open ? 'Waiting for donors to answer…' : 'No donors accepted.'}
+            {open ? t('tracker.waitingDonors') : t('tracker.noDonorsAccepted')}
           </p>
         ) : (
           acceptedDonors.map((d) => (
@@ -198,18 +206,18 @@ export function RequestTrackerPage() {
                   <strong>{d.name}</strong>
                   <span className="hh-badge hh-badge-danger">{d.bloodGroup}</span>
                   {d.verifiedDonor && (
-                    <span className="hh-badge hh-badge-success"><ShieldCheck size={12} /> Verified donor</span>
+                    <span className="hh-badge hh-badge-success"><ShieldCheck size={12} /> {t('tracker.verifiedDonor')}</span>
                   )}
                 </div>
                 <div className="hh-meta">
-                  <span><MapPin size={13} /> {d.locality} · {d.distanceKm} km</span>
-                  <span>{d.sharesPhone ? d.phone : <><Lock size={12} /> Number private</>}</span>
+                  <span><MapPin size={13} /> {d.locality} · {t('common.kmValue', { km: d.distanceKm })}</span>
+                  <span>{d.sharesPhone ? d.phone : <><Lock size={12} /> {t('tracker.numberPrivate')}</>}</span>
                 </div>
               </div>
               <div className="hh-row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 {d.phone && (
                   <a href={`tel:${d.phone}`} className="hh-btn hh-btn-sm hh-btn-success">
-                    <Phone size={14} /> Call
+                    <Phone size={14} /> {t('common.call')}
                   </a>
                 )}
                 {d.contactRequestId && (
@@ -218,7 +226,7 @@ export function RequestTrackerPage() {
                     className="hh-btn hh-btn-sm hh-btn-secondary"
                     onClick={() => setChat({ id: d.contactRequestId!, title: `${d.name} · ${r.hospitalName}` })}
                   >
-                    <MessageCircle size={14} /> Chat
+                    <MessageCircle size={14} /> {t('donor.chatBtn')}
                   </button>
                 )}
                 <ReportBlock userId={d.donorId} bloodRequestId={r.id} label={d.name} />
@@ -231,11 +239,11 @@ export function RequestTrackerPage() {
       {/* Nearby stock */}
       <section className="hh-card hh-stack">
         <div className="hh-between">
-          <strong>Nearby blood centre stock</strong>
-          <span className="hh-muted" style={{ fontSize: '0.78rem' }}>Only available units counted</span>
+          <strong>{t('tracker.nearbyStockTitle')}</strong>
+          <span className="hh-muted" style={{ fontSize: '0.78rem' }}>{t('tracker.onlyAvailableCounted')}</span>
         </div>
         {nearbyStock.length === 0 ? (
-          <p className="hh-muted" style={{ margin: 0, fontSize: '0.9rem' }}>No compatible stock within 40 km right now.</p>
+          <p className="hh-muted" style={{ margin: 0, fontSize: '0.9rem' }}>{t('tracker.noNearbyStock')}</p>
         ) : (
           nearbyStock.map((s) => (
             <div key={s.organizationId} className="hh-donor-row">
@@ -245,8 +253,8 @@ export function RequestTrackerPage() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <strong>{s.name}</strong>
                 <div className="hh-meta">
-                  <span><MapPin size={13} /> {s.locality} · {s.distanceKm} km</span>
-                  <span><Clock size={13} /> Updated {timeAgo(s.lastUpdated)}</span>
+                  <span><MapPin size={13} /> {s.locality} · {t('common.kmValue', { km: s.distanceKm })}</span>
+                  <span><Clock size={13} /> {t('tracker.updatedPrefix', { time: formatTimeAgo(s.lastUpdated, t) })}</span>
                 </div>
                 <div className="hh-chips" style={{ gap: 4, marginTop: 6 }}>
                   {s.groups.map((g) => (
@@ -255,7 +263,7 @@ export function RequestTrackerPage() {
                 </div>
               </div>
               <a href={`tel:${s.publicPhone}`} className="hh-btn hh-btn-sm hh-btn-secondary">
-                <Phone size={14} /> Call
+                <Phone size={14} /> {t('common.call')}
               </a>
             </div>
           ))
@@ -270,27 +278,27 @@ export function RequestTrackerPage() {
             disabled={act.isPending}
             onClick={() => act.mutate('fulfil')}
           >
-            <CheckCircle2 size={16} /> Got the blood — close request
+            <CheckCircle2 size={16} /> {t('tracker.closeFulfilledBtn')}
           </button>
           {confirmCancel ? (
             <>
               <button type="button" className="hh-btn hh-btn-danger-outline" onClick={() => act.mutate('cancel')} disabled={act.isPending}>
-                <XCircle size={16} /> Yes, cancel request
+                <XCircle size={16} /> {t('tracker.yesCancelBtn')}
               </button>
               <button type="button" className="hh-btn hh-btn-secondary" onClick={() => setConfirmCancel(false)}>
-                Keep it open
+                {t('common.keepOpen')}
               </button>
             </>
           ) : (
             <button type="button" className="hh-btn hh-btn-secondary" onClick={() => setConfirmCancel(true)}>
-              <XCircle size={16} /> Cancel request
+              <XCircle size={16} /> {t('tracker.cancelBtn')}
             </button>
           )}
         </section>
       )}
       {act.isError && (
         <div className="hh-alert hh-alert-danger">
-          {act.error instanceof ApiError ? act.error.message : 'Action failed.'}
+          {translateApiError(act.error, t, 'errors.actionFailed')}
         </div>
       )}
 

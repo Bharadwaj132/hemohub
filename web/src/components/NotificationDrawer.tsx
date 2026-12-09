@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Check, ExternalLink, MessageSquareWarning, X } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import type { NotificationItem } from '../api/types';
 import { useAuth } from '../context/useAuth';
+import { getDateLocale } from '../i18n/format';
 
 interface NotificationDrawerProps {
   open: boolean;
@@ -12,10 +14,12 @@ interface NotificationDrawerProps {
 }
 
 export function NotificationDrawer({ open, onClose }: NotificationDrawerProps) {
+  const { t, i18n } = useTranslation();
   const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<'inapp' | 'simulator'>(user ? 'inapp' : 'simulator');
+  const locale = getDateLocale(i18n.language);
 
   const inAppQuery = useQuery({
     queryKey: ['notifications', 'inapp'],
@@ -55,15 +59,20 @@ export function NotificationDrawer({ open, onClose }: NotificationDrawerProps) {
     <div className="hh-drawer-backdrop" onClick={onClose}>
       <aside
         className="hh-drawer"
-        aria-label="Notifications and SMS/WhatsApp simulator"
+        aria-label={t('notifications.drawerTitle')}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="hh-between">
           <div className="hh-row">
             <Bell size={20} color="var(--hh-primary)" />
-            <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Alerts &amp; Simulator</h2>
+            <h2 style={{ margin: 0, fontSize: '1.1rem' }}>{t('notifications.drawerTitle')}</h2>
           </div>
-          <button type="button" className="hh-icon-btn" onClick={onClose} aria-label="Close drawer">
+          <button
+            type="button"
+            className="hh-icon-btn"
+            onClick={onClose}
+            aria-label={t('notifications.closeDrawerAria')}
+          >
             <X size={18} />
           </button>
         </div>
@@ -75,7 +84,9 @@ export function NotificationDrawer({ open, onClose }: NotificationDrawerProps) {
               className={`hh-chip ${tab === 'inapp' ? 'selected' : ''}`}
               onClick={() => setTab('inapp')}
             >
-              My Alerts ({inAppQuery.data?.notifications.filter((n) => !n.readAt).length ?? 0})
+              {t('notifications.myAlertsTab', {
+                count: inAppQuery.data?.notifications.filter((n) => !n.readAt).length ?? 0,
+              })}
             </button>
           )}
           <button
@@ -84,14 +95,14 @@ export function NotificationDrawer({ open, onClose }: NotificationDrawerProps) {
             onClick={() => setTab('simulator')}
           >
             <MessageSquareWarning size={15} />
-            SMS / WhatsApp Log
+            {t('notifications.simulatorTab')}
           </button>
         </div>
 
         {tab === 'inapp' && user ? (
           <div className="hh-stack">
             {(inAppQuery.data?.notifications ?? []).length === 0 ? (
-              <p className="hh-muted">No in-app notifications yet.</p>
+              <p className="hh-muted">{t('notifications.emptyAlerts')}</p>
             ) : (
               inAppQuery.data!.notifications.map((n) => (
                 <div
@@ -107,14 +118,14 @@ export function NotificationDrawer({ open, onClose }: NotificationDrawerProps) {
                         className="hh-btn hh-btn-sm hh-btn-secondary"
                         onClick={() => markRead.mutate(n.id)}
                       >
-                        <Check size={14} /> Read
+                        <Check size={14} /> {t('common.read')}
                       </button>
                     )}
                   </div>
                   <p style={{ margin: '0 0 8px', fontSize: '0.88rem' }}>{n.body}</p>
                   <div className="hh-between">
                     <span className="hh-muted" style={{ fontSize: '0.76rem' }}>
-                      {new Date(n.createdAt).toLocaleString()}
+                      {new Date(n.createdAt).toLocaleString(locale)}
                     </span>
                     {n.actionUrl && (
                       <button
@@ -122,7 +133,7 @@ export function NotificationDrawer({ open, onClose }: NotificationDrawerProps) {
                         className="hh-btn hh-btn-sm hh-btn-primary"
                         onClick={() => openAction(n)}
                       >
-                        Open <ExternalLink size={14} />
+                        {t('common.open')} <ExternalLink size={14} />
                       </button>
                     )}
                   </div>
@@ -133,7 +144,7 @@ export function NotificationDrawer({ open, onClose }: NotificationDrawerProps) {
         ) : (
           <div className="hh-stack">
             <div className="hh-alert hh-alert-info" style={{ fontSize: '0.84rem' }}>
-              Demo Simulator: Inspect outgoing OTP codes and WhatsApp/SMS donor approval links here.
+              {t('notifications.simulatorNotice')}
             </div>
             {(simQuery.data?.messages ?? []).map((m) => (
               <div key={m.id} className="hh-card" style={{ padding: 14 }}>
@@ -141,7 +152,9 @@ export function NotificationDrawer({ open, onClose }: NotificationDrawerProps) {
                   <span
                     className={`hh-badge ${m.channel === 'WHATSAPP_SIM' ? 'hh-badge-success' : 'hh-badge-info'}`}
                   >
-                    {m.channel === 'WHATSAPP_SIM' ? 'WhatsApp' : 'SMS'}
+                    {m.channel === 'WHATSAPP_SIM'
+                      ? t('notifications.channelWhatsapp')
+                      : t('notifications.channelSms')}
                   </span>
                   <span className="hh-muted" style={{ fontSize: '0.78rem' }}>
                     {m.recipientPhone}
@@ -151,7 +164,7 @@ export function NotificationDrawer({ open, onClose }: NotificationDrawerProps) {
                 <p style={{ margin: '4px 0 8px', fontSize: '0.86rem' }}>{m.body}</p>
                 <div className="hh-between">
                   <span className="hh-muted" style={{ fontSize: '0.75rem' }}>
-                    {new Date(m.createdAt).toLocaleTimeString()}
+                    {new Date(m.createdAt).toLocaleTimeString(locale)}
                   </span>
                   {m.actionUrl && (
                     <button
@@ -159,7 +172,7 @@ export function NotificationDrawer({ open, onClose }: NotificationDrawerProps) {
                       className="hh-btn hh-btn-sm hh-btn-soft"
                       onClick={() => openAction(m)}
                     >
-                      Open Link <ExternalLink size={14} />
+                      {t('common.openLink')} <ExternalLink size={14} />
                     </button>
                   )}
                 </div>

@@ -2,17 +2,18 @@ import { KeyRound, Shield, Smartphone, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { apiFetch, ApiError } from '../api/client';
+import { apiFetch } from '../api/client';
 import type { SessionUser } from '../api/types';
 import { useAuth } from '../context/useAuth';
+import { translateApiError } from '../i18n/format';
 
 const DEMO_PERSONAS = [
-  { label: 'Super Admin', phone: '9000000001', hint: 'Creates orgs & assigns admins' },
-  { label: 'Multi-Org Admin', phone: '9000000002', hint: 'Manages KIMS Kondapur + Apollo' },
-  { label: 'Seeker', phone: '9000000004', hint: 'Searches blood & requests contact' },
-  { label: 'Eligible Donor (O+)', phone: '9000000101', hint: 'Kondapur · has pending request' },
-  { label: 'Cooldown Donor', phone: '9000000102', hint: 'Donated 15d ago (excluded)' },
-];
+  { key: 'superAdmin', phone: '9000000001' },
+  { key: 'multiOrgAdmin', phone: '9000000002' },
+  { key: 'seeker', phone: '9000000004' },
+  { key: 'eligibleDonor', phone: '9000000101' },
+  { key: 'cooldownDonor', phone: '9000000102' },
+] as const;
 
 export function LoginPage() {
   const { t } = useTranslation();
@@ -43,7 +44,7 @@ export function LoginPage() {
       setCode('');
       setStep('otp');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to send OTP.');
+      setError(translateApiError(err, t, 'errors.sendOtp'));
     } finally {
       setBusy(false);
     }
@@ -83,7 +84,7 @@ export function LoginPage() {
         navigate(redirectTo);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'OTP verification failed.');
+      setError(translateApiError(err, t, 'errors.verifyOtp'));
     } finally {
       setBusy(false);
     }
@@ -116,14 +117,14 @@ export function LoginPage() {
                 id="login-phone"
                 type="tel"
                 className="hh-input"
-                placeholder="e.g. 9000000004 or +919000000004"
+                placeholder={t('auth.phonePlaceholder')}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 required
               />
             </div>
             <button type="submit" className="hh-btn hh-btn-primary" disabled={busy}>
-              {busy ? 'Sending…' : t('auth.sendOtp')}
+              {busy ? t('common.sending') : t('auth.sendOtp')}
             </button>
           </form>
         ) : (
@@ -148,7 +149,7 @@ export function LoginPage() {
 
             <div>
               <label className="hh-label" htmlFor="login-otp">
-                {t('auth.codeLabel')} (sent to {phone})
+                {t('auth.codeLabel')} ({t('auth.sentTo', { phone })})
               </label>
               <input
                 id="login-otp"
@@ -156,7 +157,7 @@ export function LoginPage() {
                 inputMode="numeric"
                 maxLength={6}
                 className="hh-input"
-                placeholder="6-digit OTP"
+                placeholder={t('auth.codePlaceholder')}
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 required
@@ -171,7 +172,7 @@ export function LoginPage() {
                 id="login-name"
                 type="text"
                 className="hh-input"
-                placeholder="Optional for existing users"
+                placeholder={t('auth.namePlaceholder')}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
               />
@@ -199,14 +200,14 @@ export function LoginPage() {
 
             <div className="hh-row">
               <button type="submit" className="hh-btn hh-btn-primary" style={{ flex: 1 }} disabled={busy}>
-                <KeyRound size={17} /> {busy ? 'Verifying…' : t('auth.verifyBtn')}
+                <KeyRound size={17} /> {busy ? t('common.verifying') : t('auth.verifyBtn')}
               </button>
               <button
                 type="button"
                 className="hh-btn hh-btn-secondary"
                 onClick={() => setStep('phone')}
               >
-                Change
+                {t('common.change')}
               </button>
             </div>
           </form>
@@ -219,7 +220,7 @@ export function LoginPage() {
           <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('auth.quickDemoTitle')}</h2>
         </div>
         <p className="hh-muted" style={{ marginTop: 0, fontSize: '0.9rem' }}>
-          Select any pre-seeded persona below to generate an instant on-screen OTP:
+          {t('auth.quickDemoSubtitle')}
         </p>
 
         <div className="hh-stack">
@@ -243,9 +244,9 @@ export function LoginPage() {
               }}
             >
               <div>
-                <div style={{ fontWeight: 700 }}>{p.label}</div>
+                <div style={{ fontWeight: 700 }}>{t(`auth.personas.${p.key}.label`)}</div>
                 <div className="hh-muted" style={{ fontSize: '0.82rem' }}>
-                  +91 {p.phone} · {p.hint}
+                  +91 {p.phone} · {t(`auth.personas.${p.key}.hint`)}
                 </div>
               </div>
               <Shield size={17} color="var(--hh-primary)" />

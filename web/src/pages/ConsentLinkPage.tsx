@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Lock, ShieldCheck, XCircle } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useParams, Link } from 'react-router-dom';
-import { apiFetch, ApiError } from '../api/client';
+import { apiFetch } from '../api/client';
+import { translateApiError, translateStatus, translateUrgency } from '../i18n/format';
 
 export function ConsentLinkPage() {
+  const { t } = useTranslation();
   const { token } = useParams<{ token: string }>();
   const queryClient = useQueryClient();
 
@@ -43,18 +46,18 @@ export function ConsentLinkPage() {
   });
 
   if (detailQuery.isPending) {
-    return <div className="hh-card">Loading consent request…</div>;
+    return <div className="hh-card">{t('consentLink.loading')}</div>;
   }
 
   if (detailQuery.isError || !detailQuery.data?.request) {
     return (
       <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto' }}>
-        <h1 style={{ marginTop: 0 }}>Consent Link Invalid</h1>
+        <h1 style={{ marginTop: 0 }}>{t('consentLink.invalidTitle')}</h1>
         <p className="hh-muted">
-          {(detailQuery.error as ApiError)?.message ?? 'This approval link could not be found.'}
+          {translateApiError(detailQuery.error, t, 'errors.consentInvalid')}
         </p>
         <Link to="/" className="hh-btn hh-btn-primary">
-          Go Home
+          {t('common.goHome')}
         </Link>
       </div>
     );
@@ -66,44 +69,45 @@ export function ConsentLinkPage() {
     <div className="hh-card hh-stack" style={{ maxWidth: 580, margin: '12px auto', padding: 24 }}>
       <div className="hh-row">
         <ShieldCheck size={24} color="var(--hh-primary)" />
-        <h1 style={{ margin: 0, fontSize: '1.4rem' }}>Contact Sharing Consent</h1>
+        <h1 style={{ margin: 0, fontSize: '1.4rem' }}>{t('consentLink.title')}</h1>
       </div>
 
       <div className="hh-alert hh-alert-info">
         <Lock size={18} style={{ flexShrink: 0, marginTop: 2 }} />
         <span>
-          Your phone number is shared <strong>only with {req.seekerName}</strong> if you approve below. You can revoke access anytime from Donor Hub.
+          {t('consentLink.privacyNoteBefore')} <strong>{t('consentLink.privacyNoteOnlyWith', { name: req.seekerName })}</strong>{' '}
+          {t('consentLink.privacyNoteAfter')}
         </span>
       </div>
 
       <div className="hh-card-tinted hh-stack" style={{ gap: 8 }}>
         <div className="hh-between">
           <span className="hh-blood-pill">{req.bloodGroup}</span>
-          <span className="hh-badge hh-badge-warning">{req.urgency}</span>
+          <span className="hh-badge hh-badge-warning">{translateUrgency(req.urgency, undefined, t)}</span>
         </div>
         <div>
-          <strong>Requester:</strong> {req.seekerName}
+          <strong>{t('consentLink.requester')}</strong> {req.seekerName}
         </div>
         <div>
-          <strong>Hospital / Location:</strong> {req.hospitalName} ({req.areaLabel || req.donorLocality})
+          <strong>{t('consentLink.hospitalLocation')}</strong> {req.hospitalName} ({req.areaLabel || req.donorLocality})
         </div>
         <div>
-          <strong>Units Needed:</strong> {req.unitsNeeded}
+          <strong>{t('consentLink.unitsNeeded')}</strong> {t('common.unitCount', { count: req.unitsNeeded })}
         </div>
         {req.notes && (
           <div>
-            <strong>Notes:</strong> {req.notes}
+            <strong>{t('consentLink.notes')}</strong> {req.notes}
           </div>
         )}
         <div>
-          <strong>Current Status:</strong>{' '}
-          <span className="hh-badge hh-badge-neutral">{req.status}</span>
+          <strong>{t('consentLink.currentStatus')}</strong>{' '}
+          <span className="hh-badge hh-badge-neutral">{translateStatus(req.status, t)}</span>
         </div>
       </div>
 
       {respondMutation.isError && (
         <div className="hh-alert hh-alert-danger">
-          {(respondMutation.error as ApiError).message}
+          {translateApiError(respondMutation.error, t, 'errors.respondGeneric')}
         </div>
       )}
 
@@ -116,7 +120,7 @@ export function ConsentLinkPage() {
             disabled={respondMutation.isPending}
             onClick={() => respondMutation.mutate('APPROVE')}
           >
-            <CheckCircle2 size={18} /> Approve &amp; Unlock Contact
+            <CheckCircle2 size={18} /> {t('consentLink.approveBtn')}
           </button>
           <button
             type="button"
@@ -124,16 +128,16 @@ export function ConsentLinkPage() {
             disabled={respondMutation.isPending}
             onClick={() => respondMutation.mutate('REJECT')}
           >
-            <XCircle size={18} /> Decline
+            <XCircle size={18} /> {t('consentLink.declineBtn')}
           </button>
         </div>
       ) : (
         <div className="hh-alert hh-alert-success hh-between">
           <span>
-            Decision recorded: <strong>{req.status}</strong>.
+            {t('consentLink.decisionRecorded')} <strong>{translateStatus(req.status, t)}</strong>.
           </span>
           <Link to="/donor" className="hh-btn hh-btn-sm hh-btn-primary">
-            Open Donor Hub
+            {t('consentLink.openDonorHub')}
           </Link>
         </div>
       )}

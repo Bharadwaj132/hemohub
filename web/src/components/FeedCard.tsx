@@ -1,13 +1,16 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, BadgeCheck, CalendarDays, Lock, MapPin, Navigation, Phone, Share2 } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { apiFetch, ApiError } from '../api/client';
-import { COMPONENT_LABELS, timeAgo, type FeedItem } from '../api/types';
+import { apiFetch } from '../api/client';
+import type { FeedItem } from '../api/types';
+import { formatTimeAgo, getDateLocale, translateApiError, translateComponent } from '../i18n/format';
 import { mapsUrl, shareRequest } from '../utils/share';
 import { UrgencyBadge } from './DonorAlerts';
 
 export function FeedCard({ item, signedIn, isDonor }: { item: FeedItem; signedIn: boolean; isDonor: boolean }) {
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [choosing, setChoosing] = useState(false);
@@ -20,9 +23,14 @@ export function FeedCard({ item, signedIn, isDonor }: { item: FeedItem; signedIn
       void queryClient.invalidateQueries({ queryKey: ['donor'] });
     },
   });
-  const left = item.unitsNeeded - item.unitsFulfilled;
+  const left = Math.max(1, item.unitsNeeded - item.unitsFulfilled);
   const accepted = item.myStatus === 'ACCEPTED_SHARE' || item.myStatus === 'ACCEPTED_PRIVATE';
-  const shareText = `${item.bloodGroup} ${COMPONENT_LABELS[item.component]} needed at ${item.hospitalName}. Can you help?`;
+  const compLabel = translateComponent(item.component, t);
+  const shareText = t('feedCard.shareText', {
+    group: item.bloodGroup,
+    component: compLabel,
+    hospital: item.hospitalName,
+  });
 
   return (
     <div className={`hh-request-card ${item.isSos ? 'is-sos' : ''}`}>
@@ -31,46 +39,63 @@ export function FeedCard({ item, signedIn, isDonor }: { item: FeedItem; signedIn
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="hh-between" style={{ gap: 6 }}>
             <strong>
-              {left} unit{left > 1 ? 's' : ''} ({COMPONENT_LABELS[item.component]})
+              {t('common.unitCount', { count: left })} ({compLabel})
             </strong>
             <UrgencyBadge urgency={item.urgency} isSos={item.isSos} />
           </div>
           <div className="hh-meta">
-            <span><MapPin size={13} /> {item.hospitalName} · {item.distanceKm} km</span>
+            <span><MapPin size={13} /> {item.hospitalName} · {t('common.kmValue', { km: item.distanceKm })}</span>
             {item.requiredDate && (
-              <span><CalendarDays size={13} /> {new Date(item.requiredDate).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+              <span>
+                <CalendarDays size={13} />{' '}
+                {new Date(item.requiredDate).toLocaleDateString(getDateLocale(i18n.language), {
+                  day: 'numeric',
+                  month: 'short',
+                })}
+              </span>
             )}
-            <span>{timeAgo(item.createdAt)}</span>
-            {item.isVerified && <span style={{ color: 'var(--hh-success)' }}><BadgeCheck size={13} /> Verified</span>}
+            <span>{formatTimeAgo(item.createdAt, t)}</span>
+            {item.isVerified && <span style={{ color: 'var(--hh-success)' }}><BadgeCheck size={13} /> {t('common.verified')}</span>}
           </div>
         </div>
       </div>
 
       <div className="hh-between" style={{ gap: 8 }}>
         <div className="hh-row" style={{ gap: 6 }}>
-          <a className="hh-round-btn" href={mapsUrl(item.hospitalName, item.areaLabel)} target="_blank" rel="noopener noreferrer" aria-label="Directions">
+          <a
+            className="hh-round-btn"
+            href={mapsUrl(item.hospitalName, item.areaLabel)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t('common.directions')}
+          >
             <Navigation size={15} />
           </a>
-          <button type="button" className="hh-round-btn" aria-label="Share request" onClick={() => void shareRequest(item.id, shareText)}>
+          <button
+            type="button"
+            className="hh-round-btn"
+            aria-label={t('common.share')}
+            onClick={() => void shareRequest(item.id, shareText, t('publicRequest.shareTitle'))}
+          >
             <Share2 size={15} />
           </button>
         </div>
 
         {item.isMine ? (
           <Link to={`/requests/${item.id}`} className="hh-btn hh-btn-sm hh-btn-secondary">
-            Track <ArrowRight size={14} />
+            {t('common.track')} <ArrowRight size={14} />
           </Link>
         ) : accepted ? (
-          <span className="hh-status-ok">Accepted</span>
+          <span className="hh-status-ok">{t('tracker.statAccepted')}</span>
         ) : item.canHelp === false ? (
-          <span className="hh-muted" style={{ fontSize: '0.78rem' }}>Not your group</span>
+          <span className="hh-muted" style={{ fontSize: '0.78rem' }}>{t('feedCard.notYourGroup')}</span>
         ) : choosing ? (
           <div className="hh-row" style={{ flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
             <button type="button" className="hh-btn hh-btn-sm hh-btn-primary" disabled={respond.isPending} onClick={() => respond.mutate('SHARE')}>
-              <Phone size={14} /> Share number
+              <Phone size={14} /> {t('feedCard.shareNumber')}
             </button>
             <button type="button" className="hh-btn hh-btn-sm hh-btn-secondary" disabled={respond.isPending} onClick={() => respond.mutate('PRIVATE')}>
-              <Lock size={14} /> Chat only
+              <Lock size={14} /> {t('feedCard.chatOnly')}
             </button>
           </div>
         ) : (
@@ -83,13 +108,13 @@ export function FeedCard({ item, signedIn, isDonor }: { item: FeedItem; signedIn
               else setChoosing(true);
             }}
           >
-            Accept
+            {t('feedCard.accept')}
           </button>
         )}
       </div>
       {respond.isError && (
         <span style={{ color: 'var(--hh-danger)', fontSize: '0.8rem' }}>
-          {respond.error instanceof ApiError ? respond.error.message : 'Could not respond.'}
+          {translateApiError(respond.error, t, 'errors.respondGeneric')}
         </span>
       )}
     </div>

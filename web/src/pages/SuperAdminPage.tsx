@@ -4,8 +4,9 @@ import { Building2, CheckCircle2, PlusCircle, ShieldCheck, Trash2, UserPlus } fr
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { apiFetch, ApiError } from '../api/client';
+import { apiFetch } from '../api/client';
 import { useAuth } from '../context/useAuth';
+import { getDateLocale, translateApiError, translateOrgKind } from '../i18n/format';
 
 interface AdminOrgRow {
   id: string;
@@ -20,7 +21,8 @@ interface AdminOrgRow {
 }
 
 export function SuperAdminPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = getDateLocale(i18n.language);
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -62,7 +64,7 @@ export function SuperAdminPage() {
   const [locality, setLocality] = useState('Kondapur');
   const [city, setCity] = useState('Hyderabad');
   const [publicPhone, setPublicPhone] = useState('');
-  const [orgMsg, setOrgMsg] = useState<string | null>(null);
+  const [createdOrgName, setCreatedOrgName] = useState<string | null>(null);
   const [orgErr, setOrgErr] = useState<string | null>(null);
 
   const createOrg = useMutation({
@@ -73,7 +75,7 @@ export function SuperAdminPage() {
       }),
     onSuccess: () => {
       setOrgErr(null);
-      setOrgMsg(`Organization "${name}" created!`);
+      setCreatedOrgName(name);
       setName('');
       setAddress('');
       setPublicPhone('');
@@ -81,8 +83,8 @@ export function SuperAdminPage() {
       void queryClient.invalidateQueries({ queryKey: ['search'] });
     },
     onError: (err) => {
-      setOrgMsg(null);
-      setOrgErr(err instanceof ApiError ? err.message : 'Failed to create organization.');
+      setCreatedOrgName(null);
+      setOrgErr(translateApiError(err, t, 'errors.createOrg'));
     },
   });
 
@@ -90,7 +92,7 @@ export function SuperAdminPage() {
   const [assignOrgId, setAssignOrgId] = useState('');
   const [adminPhone, setAdminPhone] = useState('');
   const [adminName, setAdminName] = useState('');
-  const [assignMsg, setAssignMsg] = useState<string | null>(null);
+  const [assignedPhone, setAssignedPhone] = useState<string | null>(null);
   const [assignErr, setAssignErr] = useState<string | null>(null);
 
   const assignAdmin = useMutation({
@@ -101,14 +103,14 @@ export function SuperAdminPage() {
       }),
     onSuccess: () => {
       setAssignErr(null);
-      setAssignMsg(`Assigned ${adminPhone} as Org Admin! (1 user can manage multiple orgs)`);
+      setAssignedPhone(adminPhone);
       setAdminPhone('');
       setAdminName('');
       void queryClient.invalidateQueries({ queryKey: ['admin'] });
     },
     onError: (err) => {
-      setAssignMsg(null);
-      setAssignErr(err instanceof ApiError ? err.message : 'Could not assign admin.');
+      setAssignedPhone(null);
+      setAssignErr(translateApiError(err, t, 'errors.assignAdmin'));
     },
   });
 
@@ -125,10 +127,10 @@ export function SuperAdminPage() {
       <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
         <h1 style={{ marginTop: 0 }}>{t('admin.title')}</h1>
         <p className="hh-muted">
-          Super Admin privileges required. Sign in with the Super Admin persona (+919000000001).
+          {t('admin.signInGate')}
         </p>
         <Link to="/login" state={{ from: '/admin' }} className="hh-btn hh-btn-primary">
-          Sign In as Super Admin
+          {t('admin.signInBtn')}
         </Link>
       </div>
     );
@@ -146,15 +148,15 @@ export function SuperAdminPage() {
       {m && (
         <div className="hh-grid-3">
           <div className="hh-card-tinted">
-            <div className="hh-muted" style={{ fontSize: '0.84rem' }}>Active Blood Banks / Orgs</div>
+            <div className="hh-muted" style={{ fontSize: '0.84rem' }}>{t('admin.metricOrgs')}</div>
             <div style={{ fontSize: '1.7rem', fontWeight: 700 }}>{m.organizations}</div>
           </div>
           <div className="hh-card-tinted">
-            <div className="hh-muted" style={{ fontSize: '0.84rem' }}>Total Inventory Units</div>
+            <div className="hh-muted" style={{ fontSize: '0.84rem' }}>{t('admin.metricUnits')}</div>
             <div style={{ fontSize: '1.7rem', fontWeight: 700 }}>{m.totalInventoryUnits}</div>
           </div>
           <div className="hh-card-tinted">
-            <div className="hh-muted" style={{ fontSize: '0.84rem' }}>Eligible Donors / Total</div>
+            <div className="hh-muted" style={{ fontSize: '0.84rem' }}>{t('admin.metricDonors')}</div>
             <div style={{ fontSize: '1.7rem', fontWeight: 700 }}>
               {m.eligibleAvailableDonors} / {m.totalDonors}
             </div>
@@ -167,7 +169,11 @@ export function SuperAdminPage() {
       <div className="hh-grid-2" style={{ alignItems: 'start' }}>
         <section className="hh-card hh-stack">
           <h2 style={{ margin: 0, fontSize: '1.12rem' }}>{t('admin.createOrgTitle')}</h2>
-          {orgMsg && <div className="hh-alert hh-alert-success">{orgMsg}</div>}
+          {createdOrgName && (
+            <div className="hh-alert hh-alert-success">
+              {t('admin.orgCreatedMsg', { name: createdOrgName })}
+            </div>
+          )}
           {orgErr && <div className="hh-alert hh-alert-danger">{orgErr}</div>}
 
           <form
@@ -179,13 +185,13 @@ export function SuperAdminPage() {
           >
             <div>
               <label className="hh-label" htmlFor="org-name">
-                Organization Name
+                {t('admin.orgNameLabel')}
               </label>
               <input
                 id="org-name"
                 type="text"
                 className="hh-input"
-                placeholder="e.g. Rainbow Blood Bank Kondapur"
+                placeholder={t('admin.orgNamePlaceholder')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
@@ -195,7 +201,7 @@ export function SuperAdminPage() {
             <div className="hh-grid-2">
               <div>
                 <label className="hh-label" htmlFor="org-kind">
-                  Type
+                  {t('admin.typeLabel')}
                 </label>
                 <select
                   id="org-kind"
@@ -203,13 +209,13 @@ export function SuperAdminPage() {
                   value={kind}
                   onChange={(e) => setKind(e.target.value as 'BLOOD_BANK' | 'HOSPITAL_BLOOD_CENTRE')}
                 >
-                  <option value="BLOOD_BANK">Blood Bank</option>
-                  <option value="HOSPITAL_BLOOD_CENTRE">Hospital Blood Centre</option>
+                  <option value="BLOOD_BANK">{translateOrgKind('BLOOD_BANK', t)}</option>
+                  <option value="HOSPITAL_BLOOD_CENTRE">{translateOrgKind('HOSPITAL_BLOOD_CENTRE', t)}</option>
                 </select>
               </div>
               <div>
                 <label className="hh-label" htmlFor="org-phone">
-                  Public Helpline Phone
+                  {t('admin.publicPhoneLabel')}
                 </label>
                 <input
                   id="org-phone"
@@ -226,7 +232,7 @@ export function SuperAdminPage() {
             <div className="hh-grid-2">
               <div>
                 <label className="hh-label" htmlFor="org-locality">
-                  Area / Locality
+                  {t('admin.localityLabel')}
                 </label>
                 <input
                   id="org-locality"
@@ -239,7 +245,7 @@ export function SuperAdminPage() {
               </div>
               <div>
                 <label className="hh-label" htmlFor="org-city">
-                  City
+                  {t('admin.cityLabel')}
                 </label>
                 <input
                   id="org-city"
@@ -254,7 +260,7 @@ export function SuperAdminPage() {
 
             <div>
               <label className="hh-label" htmlFor="org-addr">
-                Street Address
+                {t('admin.addressLabel')}
               </label>
               <input
                 id="org-addr"
@@ -267,14 +273,18 @@ export function SuperAdminPage() {
             </div>
 
             <button type="submit" className="hh-btn hh-btn-primary" disabled={createOrg.isPending}>
-              <PlusCircle size={16} /> Create Organization
+              <PlusCircle size={16} /> {t('admin.createOrgBtn')}
             </button>
           </form>
         </section>
 
         <section className="hh-card hh-stack">
           <h2 style={{ margin: 0, fontSize: '1.12rem' }}>{t('admin.assignAdminTitle')}</h2>
-          {assignMsg && <div className="hh-alert hh-alert-success">{assignMsg}</div>}
+          {assignedPhone && (
+            <div className="hh-alert hh-alert-success">
+              {t('admin.adminAssignedMsg', { phone: assignedPhone })}
+            </div>
+          )}
           {assignErr && <div className="hh-alert hh-alert-danger">{assignErr}</div>}
 
           <form
@@ -286,7 +296,7 @@ export function SuperAdminPage() {
           >
             <div>
               <label className="hh-label" htmlFor="assign-org">
-                Target Organization
+                {t('admin.targetOrgLabel')}
               </label>
               <select
                 id="assign-org"
@@ -295,7 +305,7 @@ export function SuperAdminPage() {
                 onChange={(e) => setAssignOrgId(e.target.value)}
                 required
               >
-                <option value="">Select organization…</option>
+                <option value="">{t('admin.selectOrgOption')}</option>
                 {(orgsQuery.data?.organizations ?? []).map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name} ({o.locality})
@@ -306,7 +316,7 @@ export function SuperAdminPage() {
 
             <div>
               <label className="hh-label" htmlFor="assign-phone">
-                Admin Mobile Number (10 digits)
+                {t('admin.adminPhoneLabel')}
               </label>
               <input
                 id="assign-phone"
@@ -321,36 +331,36 @@ export function SuperAdminPage() {
 
             <div>
               <label className="hh-label" htmlFor="assign-name">
-                Admin Name (optional)
+                {t('admin.adminNameLabel')}
               </label>
               <input
                 id="assign-name"
                 type="text"
                 className="hh-input"
-                placeholder="e.g. Sravani Reddy"
+                placeholder={t('admin.adminNamePlaceholder')}
                 value={adminName}
                 onChange={(e) => setAdminName(e.target.value)}
               />
             </div>
 
             <button type="submit" className="hh-btn hh-btn-primary" disabled={assignAdmin.isPending || !assignOrgId}>
-              <UserPlus size={16} /> Assign Org Admin
+              <UserPlus size={16} /> {t('admin.assignAdminBtn')}
             </button>
           </form>
         </section>
       </div>
 
       <section className="hh-card hh-stack">
-        <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Registered Organizations &amp; Assigned Admins</h2>
+        <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('admin.orgsTableTitle')}</h2>
         <div className="hh-table-wrap">
           <table className="hh-table">
             <thead>
               <tr>
-                <th>Organization</th>
-                <th>Location</th>
-                <th>Public Phone</th>
-                <th>Stock</th>
-                <th>Assigned Admins</th>
+                <th>{t('admin.colOrg')}</th>
+                <th>{t('admin.colLocation')}</th>
+                <th>{t('admin.colPublicPhone')}</th>
+                <th>{t('admin.colStock')}</th>
+                <th>{t('admin.colAdmins')}</th>
               </tr>
             </thead>
             <tbody>
@@ -363,27 +373,27 @@ export function SuperAdminPage() {
                     </div>
                     {org.is_verified && (
                       <span className="hh-badge hh-badge-success" style={{ marginTop: 4 }}>
-                        <CheckCircle2 size={12} /> Verified
+                        <CheckCircle2 size={12} /> {t('common.verified')}
                       </span>
                     )}
                   </td>
                   <td>{org.locality}, {org.city}</td>
                   <td>{org.public_phone}</td>
-                  <td><strong>{org.total_units}</strong> units</td>
+                  <td><strong>{t('common.unitCount', { count: org.total_units })}</strong></td>
                   <td>
                     {org.admins.length === 0 ? (
-                      <span className="hh-muted">None assigned</span>
+                      <span className="hh-muted">{t('admin.noneAssigned')}</span>
                     ) : (
                       <div className="hh-stack" style={{ gap: 4 }}>
                         {org.admins.map((a) => (
                           <div key={a.user_id} className="hh-row" style={{ fontSize: '0.84rem' }}>
                             <span>
-                              {a.full_name || 'Admin'} ({a.phone})
+                              {a.full_name || t('admin.defaultAdminName')} ({a.phone})
                             </span>
                             <button
                               type="button"
                               className="hh-btn hh-btn-sm hh-btn-secondary"
-                              aria-label={`Remove ${a.phone}`}
+                              aria-label={t('admin.removeAdminAria', { phone: a.phone })}
                               onClick={() => removeAdmin.mutate({ orgId: org.id, userId: a.user_id })}
                             >
                               <Trash2 size={13} />
@@ -406,16 +416,16 @@ export function SuperAdminPage() {
           <table className="hh-table">
             <thead>
               <tr>
-                <th>Timestamp</th>
-                <th>Actor</th>
-                <th>Action</th>
-                <th>Target</th>
+                <th>{t('admin.colTimestamp')}</th>
+                <th>{t('admin.colActor')}</th>
+                <th>{t('admin.colAction')}</th>
+                <th>{t('admin.colTarget')}</th>
               </tr>
             </thead>
             <tbody>
               {(overviewQuery.data?.auditLogs ?? []).map((log) => (
                 <tr key={log.id}>
-                  <td>{new Date(log.created_at).toLocaleString()}</td>
+                  <td>{new Date(log.created_at).toLocaleString(locale)}</td>
                   <td>{log.actor_label}</td>
                   <td><code>{log.action}</code></td>
                   <td>{log.target_type}</td>
