@@ -29,7 +29,7 @@ import {
   type ResolvedLocation,
   type SearchResponse,
 } from '../api/types';
-import { AreaSearchInput } from '../components/AreaSearchInput';
+import { AreaSearchInput, type GpsUseResult } from '../components/AreaSearchInput';
 import { SearchMap } from '../components/SearchMap';
 import { useAuth } from '../context/useAuth';
 import { getLanguageNativeName, setAppLanguage, type LanguageCode } from '../i18n';
@@ -90,6 +90,7 @@ export function SearchPage() {
       if (submittedParams.lat !== null && submittedParams.lng !== null) {
         qs.set('lat', String(submittedParams.lat));
         qs.set('lng', String(submittedParams.lng));
+        if (submittedParams.area) qs.set('area', submittedParams.area);
       } else if (submittedParams.area) {
         qs.set('area', submittedParams.area);
       }
@@ -102,6 +103,17 @@ export function SearchPage() {
   useEffect(() => {
     setDismissedLangPrompt(false);
   }, [searchQuery.data?.origin.suggestedLang, searchQuery.data?.origin.city]);
+
+  useEffect(() => {
+    if (
+      submittedParams.lat !== null &&
+      submittedParams.lng !== null &&
+      !submittedParams.area &&
+      searchQuery.data?.origin.label
+    ) {
+      setAreaText(searchQuery.data.origin.label);
+    }
+  }, [submittedParams.lat, submittedParams.lng, submittedParams.area, searchQuery.data?.origin.label]);
 
   const sendContactRequest = useMutation({
     mutationFn: () =>
@@ -158,10 +170,10 @@ export function SearchPage() {
     triggerSearch({ area: loc.label, lat: loc.lat, lng: loc.lng });
   };
 
-  const handleUseGps = (coords: { lat: number; lng: number }) => {
-    setGpsCoords(coords);
-    setAreaText(t('search.currentGpsLocation'));
-    triggerSearch({ area: '', lat: coords.lat, lng: coords.lng });
+  const handleUseGps = (coords: GpsUseResult) => {
+    setGpsCoords({ lat: coords.lat, lng: coords.lng });
+    setAreaText(coords.label);
+    triggerSearch({ area: coords.location?.label ?? '', lat: coords.lat, lng: coords.lng });
   };
 
   const openRequestModal = (donor: DonorSearchResult) => {

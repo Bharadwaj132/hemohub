@@ -152,8 +152,8 @@ export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' |
                   setCoords({ lat: loc.lat, lng: loc.lng });
                 }}
                 onUseGps={(c) => {
-                  setCoords(c);
-                  setArea(t('sos.myLocation'));
+                  setCoords({ lat: c.lat, lng: c.lng });
+                  setArea(c.label);
                 }}
                 placeholder={t('sos.areaPlaceholder')}
               />

@@ -10,9 +10,9 @@ import {
 } from '../services/compatibility';
 import { computeStarTier, evaluateDonorEligibility, restDaysFor } from '../services/cooldown';
 import {
-  findNearestLocality,
   haversineKm,
   resolveAreaQuery,
+  reverseGeocode,
   type ResolvedLocation,
 } from '../services/geo';
 import { maskDonorAlias } from '../services/phones';
@@ -24,6 +24,23 @@ searchRouter.get('/locations/suggest', async (req, res, next) => {
     const q = String(req.query.q ?? '');
     const results = await resolveAreaQuery(q);
     res.json({ results });
+  } catch (err) {
+    next(err);
+  }
+});
+
+searchRouter.get('/locations/reverse', async (req, res, next) => {
+  try {
+    const latRaw = req.query.lat !== undefined ? String(req.query.lat).trim() : '';
+    const lngRaw = req.query.lng !== undefined ? String(req.query.lng).trim() : '';
+    const lat = latRaw ? Number(latRaw) : NaN;
+    const lng = lngRaw ? Number(lngRaw) : NaN;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      res.status(400).json({ error: 'Valid lat and lng coordinates are required.' });
+      return;
+    }
+    const location = await reverseGeocode(lat, lng);
+    res.json({ location });
   } catch (err) {
     next(err);
   }
@@ -76,8 +93,10 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
     const bloodGroupRaw = req.query.bloodGroup ? String(req.query.bloodGroup).trim() : '';
     const componentRaw = req.query.component ? String(req.query.component).trim() : '';
     const areaQuery = req.query.area ? String(req.query.area).trim() : '';
-    const latParam = req.query.lat !== undefined ? Number(req.query.lat) : null;
-    const lngParam = req.query.lng !== undefined ? Number(req.query.lng) : null;
+    const latRaw = req.query.lat !== undefined ? String(req.query.lat).trim() : '';
+    const lngRaw = req.query.lng !== undefined ? String(req.query.lng).trim() : '';
+    const latParam = latRaw ? Number(latRaw) : null;
+    const lngParam = lngRaw ? Number(lngRaw) : null;
     const radiusKm = Math.min(Math.max(Number(req.query.radiusKm ?? 25) || 25, 1), 150);
     const includeCompatible = req.query.includeCompatible !== 'false';
 
@@ -102,10 +121,10 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
     // Determine search origin (either GPS lat/lng OR manual area entry)
     let origin: ResolvedLocation;
     if (latParam !== null && lngParam !== null && Number.isFinite(latParam) && Number.isFinite(lngParam)) {
-      const nearest = findNearestLocality(latParam, lngParam);
+      const resolved = await reverseGeocode(latParam, lngParam);
       origin = {
-        ...nearest,
-        label: areaQuery || `Near ${nearest.label}`,
+        ...resolved,
+        label: areaQuery || resolved.label,
         lat: latParam,
         lng: lngParam,
       };

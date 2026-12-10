@@ -180,8 +180,8 @@ export function NewRequestPage() {
                   setCoords({ lat: loc.lat, lng: loc.lng });
                 }}
                 onUseGps={(c) => {
-                  setCoords(c);
-                  setArea(t('requestForm.currentLocation'));
+                  setCoords({ lat: c.lat, lng: c.lng });
+                  setArea(c.label);
                 }}
                 placeholder={t('requestForm.areaPlaceholder')}
               />

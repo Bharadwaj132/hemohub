@@ -33,6 +33,115 @@ export interface ResolvedLocation {
 }
 
 const geocodeCache = new Map<string, ResolvedLocation[]>();
+const reverseGeocodeCache = new Map<string, ResolvedLocation>();
+const NOMINATIM_HEADERS = { 'User-Agent': 'Hemohub-Hackathon-POC/1.0' };
+const MAX_LOCALITY_FALLBACK_KM = 50;
+
+interface NominatimAddress {
+  neighbourhood?: string;
+  quarter?: string;
+  suburb?: string;
+  town?: string;
+  village?: string;
+  hamlet?: string;
+  city_district?: string;
+  city?: string;
+  state_district?: string;
+  county?: string;
+  state?: string;
+}
+
+interface NominatimRow {
+  display_name?: string;
+  lat?: string;
+  lon?: string;
+  error?: string;
+  address?: NominatimAddress;
+}
+
+async function fetchNominatimJson<T>(
+  endpoint: 'search' | 'reverse',
+  params: Record<string, string>,
+  timeoutMs = 3500,
+): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const url = new URL(`https://nominatim.openstreetmap.org/${endpoint}`);
+    for (const [k, v] of Object.entries(params)) {
+      url.searchParams.set(k, v);
+    }
+    const res = await fetch(url.toString(), {
+      headers: NOMINATIM_HEADERS,
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isGenericWardOrZone(value?: string): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  return /^(ward|zone)\b/i.test(trimmed) || /\bward$/i.test(trimmed);
+}
+
+/** Build a human-readable ResolvedLocation from a Nominatim reverse-geocode payload. */
+export function formatNominatimReverseLocation(
+  row: NominatimRow,
+  lat: number,
+  lng: number,
+): ResolvedLocation | null {
+  if (row.error || (!row.address && !row.display_name)) {
+    return null;
+  }
+  const addr = row.address ?? {};
+  const state = addr.state?.trim() ?? '';
+  const cleanSuburb = !isGenericWardOrZone(addr.suburb) ? addr.suburb?.trim() : undefined;
+  const area =
+    cleanSuburb ??
+    addr.neighbourhood?.trim() ??
+    addr.quarter?.trim() ??
+    addr.suburb?.trim() ??
+    addr.village?.trim() ??
+    addr.hamlet?.trim() ??
+    addr.town?.trim() ??
+    addr.city_district?.trim();
+
+  const districtName = addr.state_district?.replace(/\s+District$/i, '').trim();
+  const rawCity =
+    addr.city?.trim() ??
+    addr.town?.trim() ??
+    (districtName && districtName !== area ? districtName : undefined) ??
+    (addr.village?.trim() && addr.village.trim() !== area ? addr.village.trim() : undefined) ??
+    addr.county?.trim() ??
+    '';
+
+  let label = '';
+  if (area && rawCity && area.toLowerCase() !== rawCity.toLowerCase()) {
+    label = `${area}, ${rawCity}`;
+  } else if (rawCity && state && rawCity.toLowerCase() !== state.toLowerCase()) {
+    label = `${rawCity}, ${state}`;
+  } else {
+    label = area || rawCity || state || row.display_name?.split(',').slice(0, 2).join(',').trim() || '';
+  }
+
+  if (!label) return null;
+
+  return {
+    label,
+    city: rawCity || area || state,
+    state,
+    lat,
+    lng,
+    suggestedLang: suggestLanguageForState(state),
+    source: 'nominatim',
+  };
+}
 
 export function searchBuiltInLocalities(queryText: string): ResolvedLocation[] {
   const q = queryText.trim().toLowerCase();
@@ -42,6 +151,7 @@ export function searchBuiltInLocalities(queryText: string): ResolvedLocation[] {
 
   const matches = LOCALITIES.filter((loc) => {
     if (loc.label.toLowerCase().includes(q)) return true;
+    if (`${loc.label}, ${loc.city}`.toLowerCase().includes(q)) return true;
     if (loc.city.toLowerCase().includes(q)) return true;
     if (loc.state.toLowerCase().includes(q)) return true;
     return (loc.aliases ?? []).some((a) => a.toLowerCase().includes(q));
@@ -76,6 +186,51 @@ export function findNearestLocality(lat: number, lng: number): ResolvedLocation 
 }
 
 /**
+ * Resolves GPS coordinates to a human-readable locality/city via Nominatim reverse geocoding,
+ * falling back to the nearest curated locality when within 50 km or formatted coordinates otherwise.
+ */
+export async function reverseGeocode(lat: number, lng: number): Promise<ResolvedLocation> {
+  const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cached = reverseGeocodeCache.get(cacheKey);
+  if (cached) {
+    return { ...cached, lat, lng };
+  }
+
+  const row = await fetchNominatimJson<NominatimRow>('reverse', {
+    lat: String(lat),
+    lon: String(lng),
+    format: 'json',
+    addressdetails: '1',
+    zoom: '16',
+    'accept-language': 'en',
+  });
+
+  if (row) {
+    const formatted = formatNominatimReverseLocation(row, lat, lng);
+    if (formatted) {
+      reverseGeocodeCache.set(cacheKey, formatted);
+      return formatted;
+    }
+  }
+
+  const nearest = findNearestLocality(lat, lng);
+  if (haversineKm(lat, lng, nearest.lat, nearest.lng) <= MAX_LOCALITY_FALLBACK_KM) {
+    return { ...nearest, lat, lng };
+  }
+
+  const coordLabel = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  return {
+    label: coordLabel,
+    city: coordLabel,
+    state: '',
+    lat,
+    lng,
+    suggestedLang: 'en',
+    source: 'built_in',
+  };
+}
+
+/**
  * Resolves manual area queries (e.g. "Kondapur" from "Ameerpet").
  * Checks curated local directory first, then falls back to OpenStreetMap Nominatim with caching.
  */
@@ -89,35 +244,24 @@ export async function resolveAreaQuery(queryText: string): Promise<ResolvedLocat
   const cached = geocodeCache.get(cacheKey);
   if (cached) return cached;
 
-  try {
-    const url = new URL('https://nominatim.openstreetmap.org/search');
-    url.searchParams.set('q', `${queryText.trim()}, India`);
-    url.searchParams.set('format', 'json');
-    url.searchParams.set('addressdetails', '1');
-    url.searchParams.set('limit', '5');
+  const rows = await fetchNominatimJson<NominatimRow[]>('search', {
+    q: `${queryText.trim()}, India`,
+    format: 'json',
+    addressdetails: '1',
+    limit: '5',
+    'accept-language': 'en',
+  });
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    const res = await fetch(url.toString(), {
-      headers: { 'User-Agent': 'Hemohub-Hackathon-POC/1.0' },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+  if (!rows) return [];
 
-    if (!res.ok) return [];
-    const rows = (await res.json()) as Array<{
-      display_name: string;
-      lat: string;
-      lon: string;
-      address?: { suburb?: string; city?: string; town?: string; state?: string };
-    }>;
-
-    const resolved: ResolvedLocation[] = rows.map((row) => {
+  const resolved: ResolvedLocation[] = rows
+    .filter((row) => row.lat !== undefined && row.lon !== undefined && row.display_name)
+    .map((row) => {
       const city = row.address?.city ?? row.address?.town ?? '';
       const state = row.address?.state ?? '';
-      const shortName = row.address?.suburb ?? row.display_name.split(',')[0].trim();
+      const shortName = row.address?.suburb ?? row.display_name!.split(',')[0].trim();
       return {
-        label: city ? `${shortName}, ${city}` : row.display_name.split(',').slice(0, 2).join(',').trim(),
+        label: city ? `${shortName}, ${city}` : row.display_name!.split(',').slice(0, 2).join(',').trim(),
         city: city || shortName,
         state,
         lat: Number(row.lat),
@@ -126,9 +270,6 @@ export async function resolveAreaQuery(queryText: string): Promise<ResolvedLocat
         source: 'nominatim',
       };
     });
-    geocodeCache.set(cacheKey, resolved);
-    return resolved;
-  } catch {
-    return [];
-  }
+  geocodeCache.set(cacheKey, resolved);
+  return resolved;
 }

@@ -1,8 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getCompatibleGroups } from '../src/services/compatibility';
 import { COOLDOWN_DAYS, computeStarTier, evaluateDonorEligibility } from '../src/services/cooldown';
-import { haversineKm, roundPrivacyCoord } from '../src/services/geo';
+import {
+  formatNominatimReverseLocation,
+  haversineKm,
+  reverseGeocode,
+  roundPrivacyCoord,
+  searchBuiltInLocalities,
+} from '../src/services/geo';
 import { maskDonorAlias, normalizeIndianPhone } from '../src/services/phones';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('Hemohub domain rules', () => {
   it('enforces the 3-month (90-day) donation cooldown strictly', () => {
@@ -58,5 +68,96 @@ describe('Hemohub domain rules', () => {
     expect(maskDonorAlias('22222222-2222-4222-8222-222222220101', 'Ravi Teja')).toBe(
       'Verified Donor (R. T.) #2222',
     );
+  });
+
+  it('formats reverse-geocoded Nominatim addresses cleanly across ward, district, and city layouts', () => {
+    expect(
+      formatNominatimReverseLocation(
+        { address: { suburb: 'Kurla West', city: 'Mumbai', state: 'Maharashtra' } },
+        19.076,
+        72.8777,
+      ),
+    ).toMatchObject({
+      label: 'Kurla West, Mumbai',
+      city: 'Mumbai',
+      state: 'Maharashtra',
+      suggestedLang: 'en',
+      source: 'nominatim',
+    });
+
+    expect(
+      formatNominatimReverseLocation(
+        {
+          address: {
+            suburb: 'Zone 5 Royapuram',
+            neighbourhood: 'Periamet',
+            city: 'Chennai',
+            state: 'Tamil Nadu',
+          },
+        },
+        13.0827,
+        80.2707,
+      )?.label,
+    ).toBe('Periamet, Chennai');
+
+    expect(
+      formatNominatimReverseLocation(
+        {
+          address: {
+            suburb: 'Arundelpet',
+            state_district: 'Guntur District',
+            state: 'Andhra Pradesh',
+          },
+        },
+        16.3067,
+        80.4365,
+      ),
+    ).toMatchObject({
+      label: 'Arundelpet, Guntur',
+      suggestedLang: 'te',
+    });
+
+    expect(
+      formatNominatimReverseLocation(
+        { address: { city: 'Mountain View', state: 'California' } },
+        37.422,
+        -122.0841,
+      )?.label,
+    ).toBe('Mountain View, California');
+
+    expect(formatNominatimReverseLocation({ error: 'Unable to geocode' }, 0, 0)).toBeNull();
+  });
+
+  it('resolves GPS coordinates via Nominatim and falls back cleanly when offline', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          address: { suburb: 'Madhapur', city: 'Hyderabad', state: 'Telangana' },
+        }),
+        { status: 200 },
+      ),
+    );
+    const resolved = await reverseGeocode(17.4483, 78.3915);
+    expect(resolved).toMatchObject({
+      label: 'Madhapur, Hyderabad',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      suggestedLang: 'te',
+      source: 'nominatim',
+    });
+
+    // Offline fallback near a curated locality uses that locality name
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('offline'));
+    const nearBuiltIn = await reverseGeocode(17.4622, 78.3568);
+    expect(nearBuiltIn.label).toBe('Kondapur, Hyderabad');
+    expect(nearBuiltIn.source).toBe('built_in');
+
+    // Offline fallback far from curated localities returns formatted coordinates
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('offline'));
+    const farOffline = await reverseGeocode(19.076, 72.8777);
+    expect(farOffline.label).toBe('19.0760, 72.8777');
+
+    // Built-in locality search matches combined "Locality, City" strings
+    expect(searchBuiltInLocalities('Kondapur, Hyderabad')[0]?.label).toBe('Kondapur, Hyderabad');
   });
 });

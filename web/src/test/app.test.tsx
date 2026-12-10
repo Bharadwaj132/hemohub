@@ -259,4 +259,65 @@ describe('Hemohub PWA UI', () => {
     expect(screen.getByRole('option', { name: /पुरुष/i })).toBeInTheDocument();
     expect(screen.queryByText(/First Name/i)).not.toBeInTheDocument();
   });
+
+  it('shows the resolved GPS location name in the search input instead of My Current GPS Location', async () => {
+    const resolvedLocation = {
+      label: 'Madhapur, Hyderabad',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      lat: 17.4483,
+      lng: 78.3915,
+      suggestedLang: 'te',
+      source: 'nominatim',
+    };
+
+    const searchUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v1/locations/reverse')) {
+        return new Response(JSON.stringify({ location: resolvedLocation }), { status: 200 });
+      }
+      if (url.includes('/api/v1/search')) {
+        searchUrls.push(url);
+        return new Response(
+          JSON.stringify({
+            origin: resolvedLocation,
+            bloodGroup: 'O+',
+            component: null,
+            radiusKm: 25,
+            compatibleGroups: ['O+', 'O-'],
+            counts: { bloodBanks: 0, donors: 0, total: 0 },
+            bloodBanks: [],
+            donors: [],
+            unified: [],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    });
+
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (success: PositionCallback) => {
+          success({
+            coords: { latitude: 17.4483, longitude: 78.3915 },
+          } as GeolocationPosition);
+        },
+      },
+    });
+
+    renderAt('/search?bloodGroup=O%2B&area=Kondapur');
+
+    const gpsBtn = await screen.findByRole('button', { name: /Use GPS Nearby/i });
+    fireEvent.click(gpsBtn);
+
+    const areaInput = screen.getByLabelText(/Type area or city/i) as HTMLInputElement;
+    await waitFor(() => {
+      expect(areaInput.value).toBe('Madhapur, Hyderabad');
+    });
+    expect(screen.queryByDisplayValue(/My Current GPS Location/i)).not.toBeInTheDocument();
+    expect(searchUrls.some((u) => u.includes('lat=17.4483') && u.includes('lng=78.3915'))).toBe(true);
+  });
 });

@@ -5,11 +5,18 @@ import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../api/client';
 import type { ResolvedLocation } from '../api/types';
 
+export interface GpsUseResult {
+  lat: number;
+  lng: number;
+  label: string;
+  location?: ResolvedLocation;
+}
+
 interface AreaSearchInputProps {
   value: string;
   onChangeText: (text: string) => void;
   onSelectLocation: (loc: ResolvedLocation) => void;
-  onUseGps?: (coords: { lat: number; lng: number }) => void;
+  onUseGps?: (coords: GpsUseResult) => void;
   placeholder?: string;
   showGpsButton?: boolean;
 }
@@ -42,10 +49,23 @@ export function AreaSearchInput({
     }
     setGpsLoading(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setGpsLoading(false);
-        setOpen(false);
-        onUseGps?.({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        let location: ResolvedLocation | undefined;
+        try {
+          const res = await apiFetch<{ location?: ResolvedLocation }>(
+            `/locations/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
+          );
+          location = res.location;
+        } catch {
+          // Fall back cleanly if reverse geocoding is unreachable
+        } finally {
+          setGpsLoading(false);
+          setOpen(false);
+        }
+        const label = location?.label ?? `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+        onUseGps?.({ lat, lng, label, location });
       },
       () => {
         setGpsLoading(false);
