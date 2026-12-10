@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { useAuth } from '../context/useAuth';
 import { getDateLocale, translateApiError, translateOrgKind } from '../i18n/format';
+import { getDefaultDashboardForUser, isSuperAdminUser } from '../utils/roles';
 
 interface AdminOrgRow {
   id: string;
@@ -26,7 +27,7 @@ export function SuperAdminPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
-  const isSuperAdmin = Boolean(user?.roles.includes('SUPER_ADMIN'));
+  const isSuperAdmin = isSuperAdminUser(user);
 
   const overviewQuery = useQuery({
     queryKey: ['admin', 'overview'],
@@ -122,16 +123,31 @@ export function SuperAdminPage() {
     },
   });
 
-  if (!user || !isSuperAdmin) {
+  if (!user) {
     return (
       <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
         <h1 style={{ marginTop: 0 }}>{t('admin.title')}</h1>
-        <p className="hh-muted">
-          {t('admin.signInGate')}
-        </p>
-        <Link to="/login" state={{ from: '/admin' }} className="hh-btn hh-btn-primary">
+        <p className="hh-muted">{t('admin.signInGate')}</p>
+        <Link to="/login" state={{ from: '/admin', role: 'SUPER_ADMIN' }} className="hh-btn hh-btn-primary">
           {t('admin.signInBtn')}
         </Link>
+      </div>
+    );
+  }
+
+  if (!isSuperAdmin) {
+    return (
+      <div className="hh-card hh-stack" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
+        <h1 style={{ margin: 0 }}>{t('admin.title')}</h1>
+        <p className="hh-muted" style={{ margin: 0 }}>{t('admin.accessDenied')}</p>
+        <div className="hh-row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+          <Link to={getDefaultDashboardForUser(user)} className="hh-btn hh-btn-primary">
+            {t('common.backToDashboard')}
+          </Link>
+          <Link to="/login" state={{ from: '/admin', role: 'SUPER_ADMIN' }} className="hh-btn hh-btn-secondary">
+            {t('admin.signInBtn')}
+          </Link>
+        </div>
       </div>
     );
   }

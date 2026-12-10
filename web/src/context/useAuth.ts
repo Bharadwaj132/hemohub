@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { SessionUser } from '../api/types';
+import type { LanguageCode } from '../i18n';
 
 export interface AuthContextValue {
   user: SessionUser | null;
@@ -9,6 +10,7 @@ export interface AuthContextValue {
   dismissBanner: () => void;
   setSession: (token: string, user: SessionUser) => void;
   refreshUser: () => Promise<void>;
+  savePreferredLanguage: (code: LanguageCode) => void;
   signOut: () => void;
 }
 

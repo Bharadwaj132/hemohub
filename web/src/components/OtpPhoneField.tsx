@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../api/client';
 import type { SessionUser } from '../api/types';
 import { useAuth } from '../context/useAuth';
+import { getCurrentLanguage } from '../i18n';
 import { translateApiError } from '../i18n/format';
 
 /** +91 mobile number with inline OTP verification. Verifying signs the person in. */
@@ -54,7 +55,13 @@ export function OtpPhoneField({
     try {
       const res = await apiFetch<{ accessToken: string; user: SessionUser }>('/auth/otp/verify', {
         method: 'POST',
-        body: JSON.stringify({ phone: `+91${phone}`, code, fullName: fullName || undefined, roleChoice }),
+        body: JSON.stringify({
+          phone: `+91${phone}`,
+          code,
+          fullName: fullName || undefined,
+          roleChoice,
+          preferredLanguage: getCurrentLanguage(),
+        }),
       });
       setSession(res.accessToken, res.user);
       setSent(null);

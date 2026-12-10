@@ -16,35 +16,32 @@ import {
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { apiFetch } from '../api/client';
 import { useAuth } from '../context/useAuth';
 import { usePwa } from '../context/usePwa';
-import { setAppLanguage, SUPPORTED_LANGUAGES, type LanguageCode } from '../i18n';
+import { SUPPORTED_LANGUAGES, type LanguageCode } from '../i18n';
+import {
+  isDonorUser,
+  isOrgAdminUser,
+  isSeekerUser,
+  isSuperAdminUser,
+} from '../utils/roles';
 import { NotificationDrawer } from './NotificationDrawer';
 
 export function Layout({ children }: { children: ReactNode }) {
   const { t, i18n } = useTranslation();
-  const { user, signOut, liveBanner, dismissBanner } = useAuth();
+  const { user, signOut, liveBanner, dismissBanner, savePreferredLanguage } = useAuth();
   const { isOffline, canInstall, triggerInstall } = usePwa();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const navigate = useNavigate();
 
-  const isOrgAdmin = Boolean(
-    user && (user.roles.includes('ORG_ADMIN') || (user.organizations?.length ?? 0) > 0),
-  );
-  const isSuperAdmin = Boolean(user?.roles.includes('SUPER_ADMIN'));
+  const isOrgAdmin = isOrgAdminUser(user);
+  const isSuperAdmin = isSuperAdminUser(user);
+  const showDonorNav = !user || isDonorUser(user);
+  const showSeekerNav = !user || isSeekerUser(user);
   const activeLang = (i18n.language || 'en').split('-')[0] as LanguageCode;
 
   function handleLanguageChange(next: LanguageCode) {
-    setAppLanguage(next);
-    if (user) {
-      void apiFetch('/me', {
-        method: 'PATCH',
-        body: JSON.stringify({ preferredLanguage: next }),
-      }).catch(() => {
-        /* ignore offline or transient save error */
-      });
-    }
+    savePreferredLanguage(next);
   }
 
   return (
@@ -80,15 +77,21 @@ export function Layout({ children }: { children: ReactNode }) {
             <NavLink to="/search" className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
               <Search size={16} /> {t('nav.search')}
             </NavLink>
-            <NavLink to="/donor" className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
-              <HeartHandshake size={16} /> {t('nav.donor')}
-            </NavLink>
-            <NavLink to="/requests" className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
-              <ClipboardCheck size={16} /> {t('nav.requests')}
-            </NavLink>
-            <NavLink to="/request/new" className="hh-btn hh-btn-sm hh-btn-primary" style={{ marginLeft: 6 }}>
-              <Plus size={15} /> {t('nav.requestBlood')}
-            </NavLink>
+            {showDonorNav && (
+              <NavLink to="/donor" className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
+                <HeartHandshake size={16} /> {t('nav.donor')}
+              </NavLink>
+            )}
+            {showSeekerNav && (
+              <NavLink to="/requests" className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
+                <ClipboardCheck size={16} /> {t('nav.requests')}
+              </NavLink>
+            )}
+            {showSeekerNav && (
+              <NavLink to="/request/new" className="hh-btn hh-btn-sm hh-btn-primary" style={{ marginLeft: 6 }}>
+                <Plus size={15} /> {t('nav.requestBlood')}
+              </NavLink>
+            )}
             {isOrgAdmin && (
               <NavLink to="/org" className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
                 <Building2 size={16} /> {t('nav.orgPortal')}
@@ -212,20 +215,26 @@ export function Layout({ children }: { children: ReactNode }) {
           <Search size={18} />
           <span>{t('nav.search')}</span>
         </NavLink>
-        <NavLink to="/request/new" className="hh-bottom-fab" aria-label={t('nav.requestBlood')}>
-          <span>
-            <Plus size={26} />
-          </span>
-          <span>{t('nav.requestShort')}</span>
-        </NavLink>
-        <NavLink to="/donor" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
-          <HeartHandshake size={18} />
-          <span>{t('nav.donor')}</span>
-        </NavLink>
-        <NavLink to="/requests" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
-          <ClipboardCheck size={18} />
-          <span>{t('nav.requests')}</span>
-        </NavLink>
+        {showSeekerNav && (
+          <NavLink to="/request/new" className="hh-bottom-fab" aria-label={t('nav.requestBlood')}>
+            <span>
+              <Plus size={26} />
+            </span>
+            <span>{t('nav.requestShort')}</span>
+          </NavLink>
+        )}
+        {showDonorNav && (
+          <NavLink to="/donor" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
+            <HeartHandshake size={18} />
+            <span>{t('nav.donor')}</span>
+          </NavLink>
+        )}
+        {showSeekerNav && (
+          <NavLink to="/requests" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
+            <ClipboardCheck size={18} />
+            <span>{t('nav.requests')}</span>
+          </NavLink>
+        )}
         {isOrgAdmin && (
           <NavLink to="/org" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
             <Building2 size={18} />

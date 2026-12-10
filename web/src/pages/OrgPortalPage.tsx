@@ -9,6 +9,7 @@ import { apiFetch } from '../api/client';
 import { BLOOD_GROUPS, COMPONENTS, type BloodComponent, type BloodGroup } from '../api/types';
 import { useAuth } from '../context/useAuth';
 import { translateApiError, translateComponent } from '../i18n/format';
+import { getDefaultDashboardForUser, isOrgAdminUser } from '../utils/roles';
 
 interface OrgSummary {
   id: string;
@@ -34,10 +35,12 @@ export function OrgPortalPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
+  const hasOrgAccess = isOrgAdminUser(user);
+
   const orgsQuery = useQuery({
     queryKey: ['org-admin', 'orgs'],
     queryFn: () => apiFetch<{ organizations: OrgSummary[] }>('/org-admin/organizations'),
-    enabled: Boolean(user),
+    enabled: hasOrgAccess,
   });
 
   const [selectedOrgId, setSelectedOrgId] = useState<string>('');
@@ -178,9 +181,26 @@ export function OrgPortalPage() {
       <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
         <h1 style={{ marginTop: 0 }}>{t('org.title')}</h1>
         <p className="hh-muted">{t('org.signInGate')}</p>
-        <Link to="/login" state={{ from: '/org' }} className="hh-btn hh-btn-primary">
+        <Link to="/login" state={{ from: '/org', role: 'ORG_ADMIN' }} className="hh-btn hh-btn-primary">
           {t('nav.signIn')}
         </Link>
+      </div>
+    );
+  }
+
+  if (!hasOrgAccess) {
+    return (
+      <div className="hh-card hh-stack" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
+        <h1 style={{ margin: 0 }}>{t('org.title')}</h1>
+        <p className="hh-muted" style={{ margin: 0 }}>{t('org.accessDenied')}</p>
+        <div className="hh-row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+          <Link to={getDefaultDashboardForUser(user)} className="hh-btn hh-btn-primary">
+            {t('common.backToDashboard')}
+          </Link>
+          <Link to="/login" state={{ from: '/org', role: 'ORG_ADMIN' }} className="hh-btn hh-btn-secondary">
+            {t('nav.signIn')}
+          </Link>
+        </div>
       </div>
     );
   }

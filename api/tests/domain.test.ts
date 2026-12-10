@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolveRolesForLogin } from '../src/routes/auth';
 import { getCompatibleGroups } from '../src/services/compatibility';
 import { COOLDOWN_DAYS, computeStarTier, evaluateDonorEligibility } from '../src/services/cooldown';
 import {
@@ -159,5 +160,31 @@ describe('Hemohub domain rules', () => {
 
     // Built-in locality search matches combined "Locality, City" strings
     expect(searchBuiltInLocalities('Kondapur, Hyderabad')[0]?.label).toBe('Kondapur, Hyderabad');
+  });
+
+  it('enforces role-based login authorization and distinct role assignments', () => {
+    // Super Admin requires existing SUPER_ADMIN role
+    expect(resolveRolesForLogin(null, 'SUPER_ADMIN')).toMatchObject({ ok: false, status: 403 });
+    expect(resolveRolesForLogin(['SEEKER'], 'SUPER_ADMIN')).toMatchObject({ ok: false, status: 403 });
+    expect(resolveRolesForLogin(['SUPER_ADMIN', 'SEEKER'], 'SUPER_ADMIN')).toEqual({
+      ok: true,
+      roles: ['SUPER_ADMIN', 'SEEKER'],
+    });
+
+    // Multi-Org Admin requires existing ORG_ADMIN role AND active org assignment
+    expect(resolveRolesForLogin(null, 'ORG_ADMIN', undefined, 0)).toMatchObject({ ok: false, status: 403 });
+    expect(resolveRolesForLogin(['ORG_ADMIN'], 'ORG_ADMIN', undefined, 0)).toMatchObject({
+      ok: false,
+      status: 403,
+    });
+    expect(resolveRolesForLogin(['ORG_ADMIN', 'SEEKER'], 'ORG_ADMIN', undefined, 2)).toEqual({
+      ok: true,
+      roles: ['ORG_ADMIN', 'SEEKER'],
+    });
+
+    // New Seeker and Donor signups keep roles scoped unless dual-role is requested
+    expect(resolveRolesForLogin(null, 'SEEKER', 'SEEKER')).toEqual({ ok: true, roles: ['SEEKER'] });
+    expect(resolveRolesForLogin(null, 'DONOR', 'DONOR')).toEqual({ ok: true, roles: ['DONOR'] });
+    expect(resolveRolesForLogin(null, 'DONOR', 'BOTH')).toEqual({ ok: true, roles: ['DONOR', 'SEEKER'] });
   });
 });

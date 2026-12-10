@@ -32,12 +32,12 @@ import {
 import { AreaSearchInput, type GpsUseResult } from '../components/AreaSearchInput';
 import { SearchMap } from '../components/SearchMap';
 import { useAuth } from '../context/useAuth';
-import { getLanguageNativeName, setAppLanguage, type LanguageCode } from '../i18n';
+import { getLanguageNativeName, hasExplicitLanguageChoice, type LanguageCode } from '../i18n';
 import { translateApiError, translateComponent } from '../i18n/format';
 
 export function SearchPage() {
   const { t, i18n } = useTranslation();
-  const { user } = useAuth();
+  const { user, savePreferredLanguage } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [urlParams, setUrlParams] = useSearchParams();
@@ -69,7 +69,7 @@ export function SearchPage() {
   });
 
   const [activeTab, setActiveTab] = useState<'unified' | 'banks' | 'donors' | 'map'>('unified');
-  const [dismissedLangPrompt, setDismissedLangPrompt] = useState(false);
+  const [dismissedLangPrompt, setDismissedLangPrompt] = useState(() => hasExplicitLanguageChoice());
 
   // Request Contact Modal state
   const [requestTarget, setRequestTarget] = useState<DonorSearchResult | null>(null);
@@ -99,10 +99,6 @@ export function SearchPage() {
       return apiFetch<SearchResponse>(`/search?${qs.toString()}`);
     },
   });
-
-  useEffect(() => {
-    setDismissedLangPrompt(false);
-  }, [searchQuery.data?.origin.suggestedLang, searchQuery.data?.origin.city]);
 
   useEffect(() => {
     if (
@@ -187,18 +183,19 @@ export function SearchPage() {
 
   const data = searchQuery.data;
   const suggestedLang = data?.origin.suggestedLang;
-  const activeLang = (i18n.language || 'en').split('-')[0];
+  const activeLang = (i18n.language || 'en').split('-')[0] as LanguageCode;
   const showLangSuggestion =
     Boolean(data) &&
     !dismissedLangPrompt &&
+    !hasExplicitLanguageChoice() &&
     suggestedLang &&
     suggestedLang !== 'en' &&
     activeLang !== suggestedLang;
 
   const renderBankCard = (bank: SearchResponse['bloodBanks'][number]) => (
-    <article key={`bank-${bank.id}`} className="hh-card hh-stack" style={{ gap: 10 }}>
-      <div className="hh-between">
-        <div className="hh-row" style={{ flexWrap: 'wrap' }}>
+    <article key={`bank-${bank.id}`} className="hh-card hh-result-card">
+      <div className="hh-result-card-head">
+        <div className="hh-result-badges">
           <span className="hh-badge hh-badge-danger">
             <Building2 size={14} /> {t('search.bloodBankBadge')}
           </span>
@@ -211,30 +208,31 @@ export function SearchPage() {
             </span>
           )}
         </div>
-        <strong style={{ color: 'var(--hh-primary)' }}>{t('common.kmValue', { km: bank.distanceKm })}</strong>
+        <span className="hh-distance-tag hh-distance-bank">{t('common.kmValue', { km: bank.distanceKm })}</span>
       </div>
 
       <div>
-        <h3 style={{ margin: '0 0 4px', fontSize: '1.08rem' }}>{bank.name}</h3>
-        <div className="hh-muted" style={{ fontSize: '0.88rem' }}>
-          <MapPin size={14} style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />
-          {bank.address}, {bank.locality}, {bank.city}
+        <h3 className="hh-result-title">{bank.name}</h3>
+        <div className="hh-muted hh-result-location">
+          <MapPin size={14} />
+          <span>{bank.address}, {bank.locality}, {bank.city}</span>
         </div>
       </div>
 
-      <div className="hh-chips">
+      <div className="hh-stock-chips">
         {bank.inventory.slice(0, 8).map((inv) => (
           <span
             key={`${inv.bloodGroup}-${inv.component}`}
-            className={`hh-badge ${inv.bloodGroup === bloodGroup ? 'hh-badge-danger' : 'hh-badge-neutral'}`}
+            className={`hh-badge hh-stock-pill ${inv.bloodGroup === bloodGroup ? 'hh-badge-danger' : 'hh-badge-neutral'}`}
+            style={inv.bloodGroup === bloodGroup ? { fontWeight: 700 } : undefined}
           >
             {inv.bloodGroup} · {translateComponent(inv.component, t)}: {t('common.unitsShort', { count: inv.unitsAvailable })}
           </span>
         ))}
       </div>
 
-      <div className="hh-between" style={{ paddingTop: 4, borderTop: '1px solid var(--hh-surface-high)' }}>
-        <div className="hh-row" style={{ flexWrap: 'wrap' }}>
+      <div className="hh-result-footer">
+        <div className="hh-result-actions">
           <span className="hh-badge hh-badge-success">
             <Unlock size={13} /> {t('search.bankPublicBadge')}
           </span>
@@ -255,9 +253,9 @@ export function SearchPage() {
   );
 
   const renderDonorCard = (donor: DonorSearchResult) => (
-    <article key={`donor-${donor.id}`} className="hh-card hh-stack" style={{ gap: 10 }}>
-      <div className="hh-between">
-        <div className="hh-row" style={{ flexWrap: 'wrap' }}>
+    <article key={`donor-${donor.id}`} className="hh-card hh-result-card">
+      <div className="hh-result-card-head">
+        <div className="hh-result-badges">
           <span className="hh-blood-pill">{donor.bloodGroup}</span>
           <span className="hh-badge hh-badge-info">
             <UserCheck size={13} /> {t('search.eligibleDonorBadge')}
@@ -266,19 +264,18 @@ export function SearchPage() {
             <span className="hh-badge hh-badge-warning">{t('search.compatibleMatch')}</span>
           )}
         </div>
-        <strong style={{ color: 'var(--hh-tertiary)' }}>{t('common.approxKmValue', { km: donor.distanceKm })}</strong>
+        <span className="hh-distance-tag hh-distance-donor">{t('common.approxKmValue', { km: donor.distanceKm })}</span>
       </div>
 
-      <div className="hh-between">
+      <div className="hh-stack" style={{ gap: 8 }}>
         <div>
-          <h3 style={{ margin: '0 0 2px', fontSize: '1.05rem' }}>
-            {donor.unlockedName ?? donor.alias}
-          </h3>
-          <div className="hh-muted" style={{ fontSize: '0.88rem' }}>
-            {t('search.areaPrivacyGrid', { locality: donor.locality, city: donor.city })}
+          <h3 className="hh-result-title">{donor.unlockedName ?? donor.alias}</h3>
+          <div className="hh-muted hh-result-location">
+            <MapPin size={14} />
+            <span>{t('search.areaPrivacyGrid', { locality: donor.locality, city: donor.city })}</span>
           </div>
         </div>
-        <div className="hh-row" style={{ gap: 6 }}>
+        <div className="hh-donor-stats">
           <span className="hh-badge hh-badge-warning">
             <Star size={13} /> {donor.starsCount}
           </span>
@@ -288,13 +285,13 @@ export function SearchPage() {
         </div>
       </div>
 
-      <div className="hh-between" style={{ paddingTop: 4, borderTop: '1px solid var(--hh-surface-high)' }}>
+      <div className="hh-result-footer">
         {donor.contactStatus === 'APPROVED' && donor.unlockedPhone ? (
           <>
             <span className="hh-badge hh-badge-success">
               <Unlock size={13} /> {t('search.contactUnlocked')}
             </span>
-            <div className="hh-row">
+            <div className="hh-result-actions">
               <a href={`tel:${donor.unlockedPhone}`} className="hh-btn hh-btn-sm hh-btn-success">
                 <Phone size={14} /> {donor.unlockedPhone}
               </a>
@@ -340,9 +337,9 @@ export function SearchPage() {
 
   return (
     <div className="hh-stack" style={{ gap: 18 }}>
-      <div>
-        <h1 style={{ margin: '0 0 4px', fontSize: '1.55rem' }}>{t('search.title')}</h1>
-        <p className="hh-muted" style={{ margin: 0 }}>
+      <div className="hh-search-header">
+        <h1 className="hh-search-title">{t('search.title')}</h1>
+        <p className="hh-muted hh-search-subtitle">
           {t('search.subtitle')}
         </p>
       </div>
@@ -360,14 +357,8 @@ export function SearchPage() {
               type="button"
               className="hh-btn hh-btn-sm hh-btn-primary"
               onClick={() => {
-                const next = suggestedLang as LanguageCode;
-                setAppLanguage(next);
-                if (user) {
-                  void apiFetch('/me', {
-                    method: 'PATCH',
-                    body: JSON.stringify({ preferredLanguage: next }),
-                  }).catch(() => {});
-                }
+                savePreferredLanguage(suggestedLang as LanguageCode);
+                setDismissedLangPrompt(true);
               }}
             >
               {t('search.switchLangBtn')}
@@ -375,7 +366,10 @@ export function SearchPage() {
             <button
               type="button"
               className="hh-btn hh-btn-sm hh-btn-secondary"
-              onClick={() => setDismissedLangPrompt(true)}
+              onClick={() => {
+                savePreferredLanguage(activeLang);
+                setDismissedLangPrompt(true);
+              }}
             >
               {t('search.keepEnglish')}
             </button>
@@ -396,10 +390,10 @@ export function SearchPage() {
         </div>
       )}
 
-      <section className="hh-card hh-stack" style={{ gap: 14 }}>
+      <section className="hh-card hh-stack hh-search-filters">
         <div>
           <span className="hh-label">{t('search.bloodGroup')}</span>
-          <div className="hh-chips">
+          <div className="hh-chips hh-search-blood-chips">
             <button
               type="button"
               className={`hh-chip ${bloodGroup === '' ? 'selected' : ''}`}
@@ -439,8 +433,8 @@ export function SearchPage() {
           />
         </div>
 
-        <div className="hh-row" style={{ flexWrap: 'wrap', gap: 14 }}>
-          <div style={{ minWidth: 160 }}>
+        <div className="hh-search-controls">
+          <div className="hh-search-field">
             <label className="hh-label" htmlFor="search-component">
               {t('search.component')}
             </label>
@@ -463,7 +457,7 @@ export function SearchPage() {
             </select>
           </div>
 
-          <div style={{ minWidth: 130 }}>
+          <div className="hh-search-field">
             <label className="hh-label" htmlFor="search-radius">
               {t('search.radius')}
             </label>
@@ -485,7 +479,7 @@ export function SearchPage() {
             </select>
           </div>
 
-          <label className="hh-row" style={{ marginTop: 22, cursor: 'pointer' }}>
+          <label className="hh-search-checkbox">
             <input
               type="checkbox"
               checked={includeCompatible}
@@ -499,8 +493,7 @@ export function SearchPage() {
 
           <button
             type="button"
-            className="hh-btn hh-btn-primary"
-            style={{ marginTop: 18, marginLeft: 'auto' }}
+            className="hh-btn hh-btn-primary hh-search-submit"
             onClick={() => triggerSearch()}
           >
             <Search size={17} /> {t('search.searchBtn')}
@@ -508,8 +501,8 @@ export function SearchPage() {
         </div>
       </section>
 
-      <div className="hh-alert hh-alert-warning" style={{ fontSize: '0.88rem' }}>
-        <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+      <div className="hh-alert hh-alert-warning" style={{ fontSize: '0.88rem', alignItems: 'center' }}>
+        <ShieldAlert size={18} style={{ flexShrink: 0 }} />
         <span>{t('search.cooldownNote')}</span>
       </div>
 
@@ -520,11 +513,11 @@ export function SearchPage() {
           {translateApiError(searchQuery.error, t, 'errors.loadSearch')}
         </div>
       ) : data ? (
-        <div className="hh-stack">
-          <div className="hh-between">
-            <div>
+        <div className="hh-stack" style={{ gap: 16 }}>
+          <div className="hh-between hh-search-results-bar">
+            <div className="hh-search-origin">
               <strong>{t('search.originSummary', { label: data.origin.label })}</strong>
-              <span className="hh-muted" style={{ marginLeft: 8, fontSize: '0.88rem' }}>
+              <span className="hh-muted">
                 {t('search.countsSummary', { banks: data.counts.bloodBanks, donors: data.counts.donors })}
               </span>
             </div>

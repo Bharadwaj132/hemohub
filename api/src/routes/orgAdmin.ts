@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool';
-import { requireAuth, requireOrgAdmin } from '../middleware/auth';
+import { requireAuth, requireOrgAdmin, requireRole } from '../middleware/auth';
 import { recordAudit } from '../services/audit';
 import { BLOOD_GROUPS, COMPONENTS } from '../services/compatibility';
 import { computeStarTier } from '../services/cooldown';
@@ -42,7 +42,11 @@ const RecordDonationSchema = z.object({
   notes: z.string().max(300).optional().default(''),
 });
 
-orgAdminRouter.get('/org-admin/organizations', requireAuth, async (req, res, next) => {
+orgAdminRouter.get(
+  '/org-admin/organizations',
+  requireAuth,
+  requireRole('ORG_ADMIN', 'SUPER_ADMIN'),
+  async (req, res, next) => {
   try {
     const isSuper = req.user!.roles.includes('SUPER_ADMIN');
     const result = isSuper
