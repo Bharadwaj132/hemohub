@@ -270,7 +270,7 @@ export function SearchPage() {
       </div>
 
       <div className="hh-between">
-        <div>
+        <div style={{ minWidth: 0 }}>
           <h3 style={{ margin: '0 0 2px', fontSize: '1.05rem' }}>
             {donor.unlockedName ?? donor.alias}
           </h3>
@@ -294,7 +294,7 @@ export function SearchPage() {
             <span className="hh-badge hh-badge-success">
               <Unlock size={13} /> {t('search.contactUnlocked')}
             </span>
-            <div className="hh-row">
+            <div className="hh-row" style={{ flexWrap: 'wrap' }}>
               <a href={`tel:${donor.unlockedPhone}`} className="hh-btn hh-btn-sm hh-btn-success">
                 <Phone size={14} /> {donor.unlockedPhone}
               </a>
@@ -439,8 +439,8 @@ export function SearchPage() {
           />
         </div>
 
-        <div className="hh-row" style={{ flexWrap: 'wrap', gap: 14 }}>
-          <div style={{ minWidth: 160 }}>
+        <div className="hh-search-controls">
+          <div className="hh-search-field">
             <label className="hh-label" htmlFor="search-component">
               {t('search.component')}
             </label>
@@ -463,7 +463,7 @@ export function SearchPage() {
             </select>
           </div>
 
-          <div style={{ minWidth: 130 }}>
+          <div className="hh-search-field">
             <label className="hh-label" htmlFor="search-radius">
               {t('search.radius')}
             </label>
@@ -485,7 +485,7 @@ export function SearchPage() {
             </select>
           </div>
 
-          <label className="hh-row" style={{ marginTop: 22, cursor: 'pointer' }}>
+          <label className="hh-row hh-search-compat">
             <input
               type="checkbox"
               checked={includeCompatible}
@@ -499,8 +499,7 @@ export function SearchPage() {
 
           <button
             type="button"
-            className="hh-btn hh-btn-primary"
-            style={{ marginTop: 18, marginLeft: 'auto' }}
+            className="hh-btn hh-btn-primary hh-search-submit"
             onClick={() => triggerSearch()}
           >
             <Search size={17} /> {t('search.searchBtn')}

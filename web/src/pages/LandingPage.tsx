@@ -168,7 +168,7 @@ function Marketing() {
             </div>
           </div>
         </div>
-        <div className="hh-stack" style={{ gap: 14 }}>
+        <div className="hh-feature-list">
           {FEATURES.map(({ icon: Icon, titleKey, textKey }) => (
             <div key={titleKey} className="hh-feature">
               <Icon size={30} strokeWidth={1.4} color="var(--hh-primary)" />
@@ -335,7 +335,7 @@ function AppHome() {
   return (
     <div className="hh-app-home hh-stack" style={{ gap: 18 }}>
       <div className="hh-welcome">
-        <div>
+        <div style={{ minWidth: 0 }}>
           <small>{t('landing.appHome.welcome')}</small>
           <strong>{user?.fullName?.split(' (')[0] || user?.phone}</strong>
           <span>{donorId} · {t('landing.appHome.userId')}</span>
@@ -386,7 +386,9 @@ function AppHome() {
         ) : shown.length === 0 ? (
           <div className="hh-card hh-muted" style={{ textAlign: 'center' }}>{t('landing.appHome.noOpenRequests')}</div>
         ) : (
-          shown.slice(0, 8).map((item) => <FeedCard key={item.id} item={item} signedIn isDonor={isDonor} />)
+          <div className="hh-grid-2">
+            {shown.slice(0, 8).map((item) => <FeedCard key={item.id} item={item} signedIn isDonor={isDonor} />)}
+          </div>
         )}
       </section>
 

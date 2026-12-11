@@ -33,6 +33,7 @@ export const hi = {
     languageLabel: 'भाषा बदलें',
     mainNavLabel: 'मुख्य नेविगेशन',
     mobileNavLabel: 'मोबाइल नेविगेशन',
+    menu: 'मेनू',
   },
   common: {
     loading: 'लोड हो रहा है…',

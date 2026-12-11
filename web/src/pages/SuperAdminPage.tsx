@@ -146,7 +146,7 @@ export function SuperAdminPage() {
       </div>
 
       {m && (
-        <div className="hh-grid-3">
+        <div className="hh-stats-grid">
           <div className="hh-card-tinted">
             <div className="hh-muted" style={{ fontSize: '0.84rem' }}>{t('admin.metricOrgs')}</div>
             <div style={{ fontSize: '1.7rem', fontWeight: 700 }}>{m.organizations}</div>
@@ -386,7 +386,7 @@ export function SuperAdminPage() {
                     ) : (
                       <div className="hh-stack" style={{ gap: 4 }}>
                         {org.admins.map((a) => (
-                          <div key={a.user_id} className="hh-row" style={{ fontSize: '0.84rem' }}>
+                          <div key={a.user_id} className="hh-row" style={{ fontSize: '0.84rem', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                             <span>
                               {a.full_name || t('admin.defaultAdminName')} ({a.phone})
                             </span>

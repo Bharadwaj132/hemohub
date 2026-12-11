@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders, AppRoutes } from '../App';
@@ -319,5 +319,45 @@ describe('Hemohub PWA UI', () => {
     });
     expect(screen.queryByDisplayValue(/My Current GPS Location/i)).not.toBeInTheDocument();
     expect(searchUrls.some((u) => u.includes('lat=17.4483') && u.includes('lng=78.3915'))).toBe(true);
+  });
+
+  it('opens the responsive mobile navigation drawer with role portals and closes on navigation', async () => {
+    window.localStorage.setItem('hemohub_access_token', 'fake-jwt-for-test');
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v1/me')) {
+        return new Response(
+          JSON.stringify({
+            id: 'admin-1',
+            phone: '+919000000001',
+            fullName: 'Bhanu Prakash',
+            roles: ['SUPER_ADMIN', 'ORG_ADMIN', 'SEEKER'],
+            preferredLanguage: 'en',
+            organizations: [{ id: 'org-1', name: 'KIMS', kind: 'BLOOD_BANK', locality: 'Kondapur', city: 'Hyderabad', role: 'ADMIN' }],
+            unreadNotifications: 0,
+            hasDonorProfile: false,
+            donorBloodGroup: null,
+            donorAvailable: null,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ feed: [], camps: [] }), { status: 200 });
+    });
+
+    renderAt('/');
+
+    const menuBtn = await screen.findByRole('button', { name: /Menu/i });
+    fireEvent.click(menuBtn);
+
+    const drawer = await screen.findByRole('complementary', { name: /Main navigation/i });
+    expect(within(drawer).getByRole('link', { name: /Blood Bank Portal/i })).toBeInTheDocument();
+    expect(within(drawer).getByRole('link', { name: /Super Admin/i })).toBeInTheDocument();
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /^Close$/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: /Main navigation/i })).not.toBeInTheDocument();
+    });
   });
 });

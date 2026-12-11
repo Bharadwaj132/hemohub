@@ -33,6 +33,7 @@ export const en = {
     languageLabel: 'Language switcher',
     mainNavLabel: 'Main navigation',
     mobileNavLabel: 'Mobile navigation',
+    menu: 'Menu',
   },
   common: {
     loading: 'Loading…',

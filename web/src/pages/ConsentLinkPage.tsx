@@ -66,7 +66,7 @@ export function ConsentLinkPage() {
   const req = detailQuery.data.request;
 
   return (
-    <div className="hh-card hh-stack" style={{ maxWidth: 580, margin: '12px auto', padding: 24 }}>
+    <div className="hh-card hh-stack hh-consent-card">
       <div className="hh-row">
         <ShieldCheck size={24} color="var(--hh-primary)" />
         <h1 style={{ margin: 0, fontSize: '1.4rem' }}>{t('consentLink.title')}</h1>

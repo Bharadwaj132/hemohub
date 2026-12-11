@@ -201,7 +201,7 @@ export function RequestsPage() {
                       <div style={{ fontWeight: 700 }}>{t('requests.contactUnlockedTitle')}</div>
                       <div style={{ fontSize: '0.92rem' }}>{r.donorPhone}</div>
                     </div>
-                    <div className="hh-row">
+                    <div className="hh-row" style={{ flexWrap: 'wrap' }}>
                       <a href={`tel:${r.donorPhone}`} className="hh-btn hh-btn-sm hh-btn-success">
                         <Phone size={14} /> {t('common.call')}
                       </a>

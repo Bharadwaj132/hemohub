@@ -282,10 +282,10 @@ export function OrgPortalPage() {
             const val = draftUnits[key] ?? 0;
             const compLabel = translateComponent(selectedComponent, t);
             return (
-              <div key={key} className="hh-card-tinted hh-between" style={{ padding: '12px 14px' }}>
-                <div className="hh-row">
+              <div key={key} className="hh-card-tinted hh-between hh-inv-row">
+                <div className="hh-row" style={{ minWidth: 0 }}>
                   <span className="hh-blood-pill">{bg}</span>
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <strong>{compLabel}</strong>
                     <div className="hh-muted" style={{ fontSize: '0.8rem' }}>
                       {val <= 3 ? t('org.lowStockAlert') : t('org.healthyStock')}
@@ -293,7 +293,7 @@ export function OrgPortalPage() {
                   </div>
                 </div>
 
-                <div className="hh-row" style={{ gap: 6 }}>
+                <div className="hh-row hh-inv-stepper">
                   <button
                     type="button"
                     className="hh-icon-btn"
@@ -308,8 +308,7 @@ export function OrgPortalPage() {
                     type="number"
                     min={0}
                     aria-label={t('org.unitsAria', { group: bg, component: compLabel })}
-                    className="hh-input"
-                    style={{ width: 72, textAlign: 'center', fontWeight: 700 }}
+                    className="hh-input hh-inv-input"
                     value={val}
                     onChange={(e) =>
                       setDraftUnits((prev) => ({
@@ -362,7 +361,7 @@ export function OrgPortalPage() {
           {scanning && (
             <video
               ref={videoRef}
-              style={{ width: '100%', borderRadius: 10, maxHeight: 220, background: '#000' }}
+              style={{ width: '100%', borderRadius: 10, maxHeight: 220, background: '#000', objectFit: 'cover' }}
             />
           )}
 

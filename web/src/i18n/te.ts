@@ -33,6 +33,7 @@ export const te = {
     languageLabel: 'భాష మార్చే ఎంపిక',
     mainNavLabel: 'ప్రధాన నావిగేషన్',
     mobileNavLabel: 'మొబైల్ నావిగేషన్',
+    menu: 'మెనూ',
   },
   common: {
     loading: 'లోడ్ అవుతోంది…',

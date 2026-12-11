@@ -8,14 +8,16 @@ import {
   Home,
   LogIn,
   LogOut,
+  Menu,
   Plus,
   Search,
   ShieldCheck,
   WifiOff,
+  X,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { useAuth } from '../context/useAuth';
 import { usePwa } from '../context/usePwa';
@@ -27,7 +29,13 @@ export function Layout({ children }: { children: ReactNode }) {
   const { user, signOut, liveBanner, dismissBanner } = useAuth();
   const { isOffline, canInstall, triggerInstall } = usePwa();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
 
   const isOrgAdmin = Boolean(
     user && (user.roles.includes('ORG_ADMIN') || (user.organizations?.length ?? 0) > 0),
@@ -70,7 +78,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <span className="hh-brand-badge" aria-hidden="true">
               <Droplets size={20} />
             </span>
-            <span>{t('app.name')}</span>
+            <span className="hh-brand-text">{t('app.name')}</span>
           </NavLink>
 
           <nav className="hh-nav-links" aria-label={t('nav.mainNavLabel')}>
@@ -146,19 +154,30 @@ export function Layout({ children }: { children: ReactNode }) {
             {user ? (
               <button
                 type="button"
-                className="hh-btn hh-btn-sm hh-btn-secondary"
+                className="hh-btn hh-btn-sm hh-btn-secondary hh-auth-btn"
                 onClick={() => {
                   signOut();
                   navigate('/');
                 }}
               >
-                <LogOut size={15} /> {t('nav.signOut')}
+                <LogOut size={15} /> <span>{t('nav.signOut')}</span>
               </button>
             ) : (
-              <NavLink to="/login" className="hh-btn hh-btn-sm hh-btn-primary">
-                <LogIn size={15} /> {t('nav.signIn')}
+              <NavLink to="/login" className="hh-btn hh-btn-sm hh-btn-primary hh-auth-btn">
+                <LogIn size={15} /> <span>{t('nav.signIn')}</span>
               </NavLink>
             )}
+
+            <button
+              type="button"
+              className="hh-icon-btn hh-menu-toggle"
+              onClick={() => setMenuOpen(true)}
+              aria-label={t('nav.menu')}
+              aria-expanded={menuOpen}
+              title={t('nav.menu')}
+            >
+              <Menu size={18} />
+            </button>
           </div>
         </div>
       </header>
@@ -226,19 +245,83 @@ export function Layout({ children }: { children: ReactNode }) {
           <ClipboardCheck size={18} />
           <span>{t('nav.requests')}</span>
         </NavLink>
-        {isOrgAdmin && (
-          <NavLink to="/org" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
-            <Building2 size={18} />
-            <span>{t('nav.orgShort')}</span>
-          </NavLink>
-        )}
-        {isSuperAdmin && (
-          <NavLink to="/admin" className={({ isActive }) => `hh-bottom-item ${isActive ? 'active' : ''}`}>
-            <ShieldCheck size={18} />
-            <span>{t('nav.superAdmin')}</span>
-          </NavLink>
-        )}
       </nav>
+
+      {menuOpen && (
+        <div className="hh-drawer-backdrop" onClick={() => setMenuOpen(false)}>
+          <aside
+            className="hh-drawer hh-nav-drawer"
+            aria-label={t('nav.mainNavLabel')}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="hh-between">
+              <div className="hh-brand">
+                <span className="hh-brand-badge" aria-hidden="true">
+                  <Droplets size={18} />
+                </span>
+                <span>{t('app.name')}</span>
+              </div>
+              <button
+                type="button"
+                className="hh-icon-btn"
+                onClick={() => setMenuOpen(false)}
+                aria-label={t('common.close')}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <nav className="hh-mobile-nav-list" aria-label={t('nav.mobileNavLabel')}>
+              <NavLink to="/" end className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
+                <Home size={18} /> {t('nav.home')}
+              </NavLink>
+              <NavLink to="/search" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
+                <Search size={18} /> {t('nav.search')}
+              </NavLink>
+              <NavLink to="/donor" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
+                <HeartHandshake size={18} /> {t('nav.donor')}
+              </NavLink>
+              <NavLink to="/requests" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
+                <ClipboardCheck size={18} /> {t('nav.requests')}
+              </NavLink>
+              <NavLink to="/request/new" className="hh-btn hh-btn-primary" style={{ justifyContent: 'flex-start' }}>
+                <Plus size={18} /> {t('nav.requestBlood')}
+              </NavLink>
+              <NavLink to="/register-donor" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
+                <HeartHandshake size={18} /> {t('nav.becomeDonor')}
+              </NavLink>
+              {isOrgAdmin && (
+                <NavLink to="/org" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
+                  <Building2 size={18} /> {t('nav.orgPortal')}
+                </NavLink>
+              )}
+              {isSuperAdmin && (
+                <NavLink to="/admin" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
+                  <ShieldCheck size={18} /> {t('nav.superAdmin')}
+                </NavLink>
+              )}
+            </nav>
+
+            {canInstall && (
+              <button
+                type="button"
+                className="hh-btn hh-btn-dark"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void triggerInstall();
+                }}
+              >
+                <Download size={16} /> {t('app.installPwa')}
+              </button>
+            )}
+
+            <div className="hh-mobile-nav-footer">
+              <NavLink to="/terms">{t('nav.terms')}</NavLink>
+              <NavLink to="/privacy">{t('nav.privacy')}</NavLink>
+            </div>
+          </aside>
+        </div>
+      )}
 
       <NotificationDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     </div>

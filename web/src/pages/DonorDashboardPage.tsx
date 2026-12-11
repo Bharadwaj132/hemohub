@@ -260,7 +260,7 @@ export function DonorDashboardPage() {
         </div>
       )}
 
-      <div className="hh-grid-3">
+      <div className="hh-stats-grid">
         <div className="hh-card-tinted">
           <div className="hh-row" style={{ marginBottom: 4 }}>
             <Award size={18} color="var(--hh-primary)" />
@@ -410,7 +410,7 @@ export function DonorDashboardPage() {
               <img
                 src={qrPass.dataUrl}
                 alt={t('donor.qrAlt')}
-                style={{ width: 180, height: 180, borderRadius: 10, background: '#fff', padding: 6 }}
+                style={{ width: 'min(180px, 100%)', height: 'auto', aspectRatio: '1 / 1', borderRadius: 10, background: '#fff', padding: 6 }}
               />
               <div>
                 <div className="hh-muted" style={{ fontSize: '0.82rem' }}>

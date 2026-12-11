@@ -120,16 +120,7 @@ export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
           </div>
         </div>
       ) : (
-        <div
-          ref={containerRef}
-          style={{
-            width: '100%',
-            height: 430,
-            borderRadius: 12,
-            border: '1px solid var(--hh-border)',
-            overflow: 'hidden',
-          }}
-        />
+        <div ref={containerRef} className="hh-map-canvas" />
       )}
     </div>
   );

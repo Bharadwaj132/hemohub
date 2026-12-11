@@ -214,7 +214,7 @@ export function RequestTrackerPage() {
                   <span>{d.sharesPhone ? d.phone : <><Lock size={12} /> {t('tracker.numberPrivate')}</>}</span>
                 </div>
               </div>
-              <div className="hh-row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <div className="hh-row hh-donor-actions">
                 {d.phone && (
                   <a href={`tel:${d.phone}`} className="hh-btn hh-btn-sm hh-btn-success">
                     <Phone size={14} /> {t('common.call')}

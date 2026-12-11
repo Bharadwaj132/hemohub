@@ -77,14 +77,14 @@ export function PublicRequestPage() {
           <Link to={user?.hasDonorProfile ? '/' : '/register-donor'} className="hh-btn hh-btn-lg hh-btn-primary">
             {t('publicRequest.iCanDonate')}
           </Link>
-          <div className="hh-row" style={{ gap: 10 }}>
-            <a href={mapsUrl(r.hospitalName, r.areaLabel)} target="_blank" rel="noopener noreferrer" className="hh-btn hh-btn-secondary" style={{ flex: 1 }}>
+          <div className="hh-row" style={{ gap: 10, flexWrap: 'wrap' }}>
+            <a href={mapsUrl(r.hospitalName, r.areaLabel)} target="_blank" rel="noopener noreferrer" className="hh-btn hh-btn-secondary" style={{ flex: '1 1 140px' }}>
               <Navigation size={16} /> {t('common.directions')}
             </a>
             <button
               type="button"
               className="hh-btn hh-btn-secondary"
-              style={{ flex: 1 }}
+              style={{ flex: '1 1 140px' }}
               onClick={() =>
                 void shareRequest(
                   r.id,

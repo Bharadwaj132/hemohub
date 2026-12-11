@@ -77,8 +77,8 @@ export function AreaSearchInput({
 
   return (
     <div style={{ position: 'relative' }}>
-      <div className="hh-row" style={{ flexWrap: 'wrap' }}>
-        <div style={{ position: 'relative', flex: '1 1 240px' }}>
+      <div className="hh-row hh-area-row">
+        <div style={{ position: 'relative', flex: '1 1 min(220px, 100%)', minWidth: 0 }}>
           <input
             type="text"
             className="hh-input"
@@ -107,7 +107,7 @@ export function AreaSearchInput({
                 border: '1px solid var(--hh-border)',
                 borderRadius: 10,
                 boxShadow: 'var(--hh-shadow-md)',
-                maxHeight: 240,
+                maxHeight: 'min(240px, 40vh)',
                 overflowY: 'auto',
               }}
             >
@@ -135,9 +135,9 @@ export function AreaSearchInput({
                     fontFamily: 'inherit',
                   }}
                 >
-                  <span className="hh-row" style={{ gap: 8 }}>
-                    <MapPin size={16} color="var(--hh-primary)" />
-                    <span>
+                  <span className="hh-row" style={{ gap: 8, minWidth: 0 }}>
+                    <MapPin size={16} color="var(--hh-primary)" style={{ flexShrink: 0 }} />
+                    <span style={{ minWidth: 0 }}>
                       <strong>{loc.label}</strong>
                       <span className="hh-muted" style={{ display: 'block', fontSize: '0.78rem' }}>
                         {loc.state}
@@ -154,7 +154,7 @@ export function AreaSearchInput({
         {showGpsButton && onUseGps && (
           <button
             type="button"
-            className="hh-btn hh-btn-secondary"
+            className="hh-btn hh-btn-secondary hh-gps-btn"
             onClick={handleGps}
             disabled={gpsLoading}
           >

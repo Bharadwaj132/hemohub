@@ -33,6 +33,7 @@ export const kn = {
     languageLabel: 'ಭಾಷೆ ಬದಲಿಸಿ',
     mainNavLabel: 'ಮುಖ್ಯ ನ್ಯಾವಿಗೇಷನ್',
     mobileNavLabel: 'ಮೊಬೈಲ್ ನ್ಯಾವಿಗೇಷನ್',
+    menu: 'ಮೆನು',
   },
   common: {
     loading: 'ಲೋಡ್ ಆಗುತ್ತಿದೆ…',
