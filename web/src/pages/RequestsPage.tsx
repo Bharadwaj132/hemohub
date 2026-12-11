@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowRight, Building2, CheckCircle2, Clock, Lock, MessageCircle, Phone, PlusCircle, Search, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import { UrgencyBadge } from '../components/DonorAlerts';
 import { ChatDrawer } from '../components/ChatDrawer';
 import { useAuth } from '../context/useAuth';
 import { formatTimeAgo, translateComponent, translateStatus } from '../i18n/format';
+import { isSeekerUser } from '../utils/roles';
 
 function MyBloodRequests() {
   const { t } = useTranslation();
@@ -84,13 +85,23 @@ function MyBloodRequests() {
 
 export function RequestsPage() {
   const { t } = useTranslation();
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const [activeChat, setActiveChat] = useState<{ id: string; title: string } | null>(null);
+  const hasSeekerAccess = isSeekerUser(user);
+
+  const enableSeeker = useMutation({
+    mutationFn: () =>
+      apiFetch('/me', {
+        method: 'PATCH',
+        body: JSON.stringify({ addRole: 'SEEKER' }),
+      }),
+    onSuccess: () => void refreshUser(),
+  });
 
   const sentQuery = useQuery({
     queryKey: ['requests', 'sent'],
     queryFn: () => apiFetch<{ requests: SentContactRequest[] }>('/requests/sent'),
-    enabled: Boolean(user),
+    enabled: hasSeekerAccess,
     refetchInterval: 8000,
   });
 
@@ -99,9 +110,31 @@ export function RequestsPage() {
       <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
         <h1 style={{ marginTop: 0 }}>{t('requests.title')}</h1>
         <p className="hh-muted">{t('requests.signInGate')}</p>
-        <Link to="/login" state={{ from: '/requests' }} className="hh-btn hh-btn-primary">
+        <Link to="/login" state={{ from: '/requests', role: 'SEEKER' }} className="hh-btn hh-btn-primary">
           {t('requests.signInBtn')}
         </Link>
+      </div>
+    );
+  }
+
+  if (!hasSeekerAccess) {
+    return (
+      <div className="hh-card hh-stack" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
+        <h1 style={{ margin: 0 }}>{t('requests.donorOnlyTitle')}</h1>
+        <p className="hh-muted" style={{ margin: 0 }}>{t('requests.donorOnlyDesc')}</p>
+        <div className="hh-row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="hh-btn hh-btn-primary"
+            disabled={enableSeeker.isPending}
+            onClick={() => enableSeeker.mutate()}
+          >
+            {t('requests.enableSeekerBtn')}
+          </button>
+          <Link to="/donor" className="hh-btn hh-btn-secondary">
+            {t('requests.goToDonorHub')}
+          </Link>
+        </div>
       </div>
     );
   }

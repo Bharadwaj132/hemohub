@@ -8,8 +8,12 @@ import { normalizeIndianPhone } from '../services/phones';
 
 export const authRouter = Router();
 
+export const LOGIN_ROLES = ['SUPER_ADMIN', 'ORG_ADMIN', 'SEEKER', 'DONOR'] as const;
+export type LoginRole = (typeof LOGIN_ROLES)[number];
+
 const OtpRequestSchema = z.object({
   phone: z.string().min(10, 'Enter a valid 10-digit mobile number'),
+  loginRole: z.enum(LOGIN_ROLES).optional(),
 });
 
 const OtpVerifySchema = z.object({
@@ -17,8 +21,83 @@ const OtpVerifySchema = z.object({
   code: z.string().length(6, 'Enter the 6-digit verification code'),
   fullName: z.string().max(100).optional(),
   roleChoice: z.enum(['SEEKER', 'DONOR', 'BOTH']).optional(),
+  loginRole: z.enum(LOGIN_ROLES).optional(),
   preferredLanguage: z.enum(['en', 'te', 'hi', 'kn']).optional(),
 });
+
+export function resolveRolesForLogin(
+  existingRoles: UserRole[] | null,
+  loginRole?: LoginRole,
+  roleChoice?: 'SEEKER' | 'DONOR' | 'BOTH',
+  activeOrgCount = 0,
+): { ok: true; roles: UserRole[] } | { ok: false; status: 403; error: string } {
+  if (loginRole === 'SUPER_ADMIN') {
+    if (!existingRoles || !existingRoles.includes('SUPER_ADMIN')) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'This mobile number is not authorized for Super Admin access.',
+      };
+    }
+    return { ok: true, roles: existingRoles };
+  }
+
+  if (loginRole === 'ORG_ADMIN') {
+    if (!existingRoles || !existingRoles.includes('ORG_ADMIN') || activeOrgCount < 1) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'This mobile number is not assigned to any blood bank or hospital centre.',
+      };
+    }
+    return { ok: true, roles: existingRoles };
+  }
+
+  if (!existingRoles) {
+    if (roleChoice === 'BOTH') return { ok: true, roles: ['DONOR', 'SEEKER'] };
+    if (roleChoice === 'DONOR' || loginRole === 'DONOR') return { ok: true, roles: ['DONOR'] };
+    return { ok: true, roles: ['SEEKER'] };
+  }
+
+  const nextRoles = new Set<UserRole>(existingRoles);
+  if (loginRole === 'DONOR') {
+    nextRoles.add('DONOR');
+    if (roleChoice === 'BOTH') nextRoles.add('SEEKER');
+  } else if (loginRole === 'SEEKER') {
+    nextRoles.add('SEEKER');
+    if (roleChoice === 'BOTH') nextRoles.add('DONOR');
+  }
+  return { ok: true, roles: [...nextRoles] };
+}
+
+async function authorizeLoginAttempt(phone: string, loginRole?: LoginRole) {
+  const userRes = await query<{ id: string; roles: UserRole[]; is_active: boolean }>(
+    'SELECT id, roles, is_active FROM users WHERE phone = $1',
+    [phone],
+  );
+  const existing = userRes.rows[0] ?? null;
+  if (existing && !existing.is_active) {
+    return {
+      ok: false as const,
+      status: 403 as const,
+      error: 'Your account is suspended. Please contact support.',
+    };
+  }
+
+  let activeOrgCount = 0;
+  if (existing && loginRole === 'ORG_ADMIN') {
+    const orgRes = await query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count
+       FROM organization_admins oa
+       JOIN organizations o ON o.id = oa.organization_id
+       WHERE oa.user_id = $1 AND o.is_active = TRUE`,
+      [existing.id],
+    );
+    activeOrgCount = Number(orgRes.rows[0]?.count ?? 0);
+  }
+
+  return resolveRolesForLogin(existing?.roles ?? null, loginRole, undefined, activeOrgCount);
+}
 
 const UpdateMeSchema = z.object({
   fullName: z.string().min(1).max(100).optional(),
@@ -80,9 +159,15 @@ authRouter.post('/auth/otp/request', async (req, res, next) => {
   try {
     const parsed = OtpRequestSchema.parse(req.body);
     const phone = normalizeIndianPhone(parsed.phone);
+    const authz = await authorizeLoginAttempt(phone, parsed.loginRole);
+    if (!authz.ok) {
+      res.status(authz.status).json({ error: authz.error });
+      return;
+    }
     const challenge = await requestOtpChallenge(phone);
     res.status(202).json({
       phone,
+      loginRole: parsed.loginRole ?? null,
       ...challenge,
     });
   } catch (err) {
@@ -102,6 +187,11 @@ authRouter.post('/auth/otp/verify', async (req, res, next) => {
   try {
     const parsed = OtpVerifySchema.parse(req.body);
     const phone = normalizeIndianPhone(parsed.phone);
+    const authz = await authorizeLoginAttempt(phone, parsed.loginRole);
+    if (!authz.ok) {
+      res.status(authz.status).json({ error: authz.error });
+      return;
+    }
 
     try {
       await verifyOtpChallenge(phone, parsed.code);
@@ -118,6 +208,17 @@ authRouter.post('/auth/otp/verify', async (req, res, next) => {
 
       if (existing.rows[0]) {
         const row = existing.rows[0];
+        const resolved = resolveRolesForLogin(row.roles, parsed.loginRole, parsed.roleChoice, 1);
+        const nextRoles = resolved.ok ? resolved.roles : row.roles;
+        const rolesChanged =
+          nextRoles.length !== row.roles.length || nextRoles.some((r) => !row.roles.includes(r));
+
+        if (rolesChanged) {
+          await client.query('UPDATE users SET roles = $1, updated_at = NOW() WHERE id = $2', [
+            nextRoles,
+            row.id,
+          ]);
+        }
         if (parsed.fullName && !row.full_name) {
           await client.query('UPDATE users SET full_name = $1, updated_at = NOW() WHERE id = $2', [
             parsed.fullName.trim(),
@@ -127,12 +228,8 @@ authRouter.post('/auth/otp/verify', async (req, res, next) => {
         return { userId: row.id, isNew: false };
       }
 
-      const roles: UserRole[] =
-        parsed.roleChoice === 'DONOR'
-          ? ['DONOR']
-          : parsed.roleChoice === 'BOTH'
-            ? ['DONOR', 'SEEKER']
-            : ['SEEKER'];
+      const resolved = resolveRolesForLogin(null, parsed.loginRole, parsed.roleChoice, 0);
+      const roles = resolved.ok ? resolved.roles : (['SEEKER'] as UserRole[]);
 
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO users (phone, full_name, roles, preferred_language)
@@ -148,11 +245,13 @@ authRouter.post('/auth/otp/verify', async (req, res, next) => {
 
     await recordAudit(user.id, isNew ? 'auth.registered' : 'auth.login', 'user', user.id, {
       roles: user.roles,
+      loginRole: parsed.loginRole ?? null,
     });
 
     res.json({
       accessToken,
       isNew,
+      loginRole: parsed.loginRole ?? null,
       user,
     });
   } catch (err) {

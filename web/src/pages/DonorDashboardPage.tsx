@@ -36,6 +36,7 @@ import {
   translateTier,
   translateUrgency,
 } from '../i18n/format';
+import { getDefaultDashboardForUser, isDonorUser } from '../utils/roles';
 
 export function DonorDashboardPage() {
   const { t, i18n } = useTranslation();
@@ -43,10 +44,12 @@ export function DonorDashboardPage() {
   const { user, refreshUser } = useAuth();
   const queryClient = useQueryClient();
 
+  const hasDonorAccess = isDonorUser(user);
+
   const profileQuery = useQuery({
     queryKey: ['donor', 'profile'],
     queryFn: () => apiFetch<{ profile: DonorProfile | null }>('/donor/profile'),
-    enabled: Boolean(user),
+    enabled: hasDonorAccess,
   });
 
   const historyQuery = useQuery({
@@ -69,13 +72,13 @@ export function DonorDashboardPage() {
           notes: string;
         }>;
       }>('/donor/history'),
-    enabled: Boolean(user),
+    enabled: hasDonorAccess,
   });
 
   const receivedQuery = useQuery({
     queryKey: ['requests', 'received'],
     queryFn: () => apiFetch<{ requests: ReceivedContactRequest[] }>('/requests/received'),
-    enabled: Boolean(user),
+    enabled: hasDonorAccess,
     refetchInterval: 8000,
   });
 
@@ -191,9 +194,26 @@ export function DonorDashboardPage() {
         <p className="hh-muted">
           {t('donor.signInGate')}
         </p>
-        <Link to="/login" state={{ from: '/donor' }} className="hh-btn hh-btn-primary">
+        <Link to="/login" state={{ from: '/donor', role: 'DONOR' }} className="hh-btn hh-btn-primary">
           {t('donor.signInBtn')}
         </Link>
+      </div>
+    );
+  }
+
+  if (!hasDonorAccess) {
+    return (
+      <div className="hh-card hh-stack" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
+        <h1 style={{ margin: 0 }}>{t('donor.title')}</h1>
+        <p className="hh-muted" style={{ margin: 0 }}>{t('donor.roleRestrictedDesc')}</p>
+        <div className="hh-row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+          <Link to="/register-donor" className="hh-btn hh-btn-primary">
+            {t('donor.registerBtn')}
+          </Link>
+          <Link to={getDefaultDashboardForUser(user)} className="hh-btn hh-btn-secondary">
+            {t('common.backToDashboard')}
+          </Link>
+        </div>
       </div>
     );
   }

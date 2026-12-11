@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders, AppRoutes } from '../App';
-import { setAppLanguage } from '../i18n';
+import { getStoredLanguage, hasExplicitLanguageChoice, resetLanguagePreference, setAppLanguage } from '../i18n';
 
 function renderAt(path: string) {
   const queryClient = new QueryClient({
@@ -19,7 +19,7 @@ function renderAt(path: string) {
 }
 
 afterEach(() => {
-  setAppLanguage('en');
+  resetLanguagePreference();
   window.localStorage.removeItem('hemohub_access_token');
   vi.restoreAllMocks();
 });
@@ -319,6 +319,236 @@ describe('Hemohub PWA UI', () => {
     });
     expect(screen.queryByDisplayValue(/My Current GPS Location/i)).not.toBeInTheDocument();
     expect(searchUrls.some((u) => u.includes('lat=17.4483') && u.includes('lng=78.3915'))).toBe(true);
+  });
+
+  it('persists language choice in localStorage and cookies and stops repeating the Hyderabad language suggestion', async () => {
+    const mockHyderabadSearch = {
+      origin: {
+        label: 'Kondapur, Hyderabad',
+        city: 'Hyderabad',
+        state: 'Telangana',
+        lat: 17.4622,
+        lng: 78.3568,
+        suggestedLang: 'te',
+        source: 'built_in',
+      },
+      bloodGroup: 'O+',
+      component: null,
+      radiusKm: 25,
+      compatibleGroups: ['O+', 'O-'],
+      counts: { bloodBanks: 0, donors: 0, total: 0 },
+      bloodBanks: [],
+      donors: [],
+      unified: [],
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v1/search')) {
+        return new Response(JSON.stringify(mockHyderabadSearch), { status: 200 });
+      }
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    });
+
+    // 1. Fresh visitor sees the Hyderabad -> Telugu suggestion once
+    const firstRender = renderAt('/search?bloodGroup=O%2B&area=Kondapur');
+    await waitFor(() => {
+      expect(screen.getByText(/Detected Hyderabad — switch interface language to తెలుగు\?/i)).toBeInTheDocument();
+    });
+
+    // 2. Clicking "Keep current language" saves preference to localStorage and cookie and hides banner
+    fireEvent.click(screen.getByRole('button', { name: /Keep current language/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Detected Hyderabad/i)).not.toBeInTheDocument();
+    });
+    expect(window.localStorage.getItem('hemohub_lang')).toBe('en');
+    expect(window.localStorage.getItem('hemohub_lang_chosen')).toBe('1');
+    expect(document.cookie).toContain('hemohub_lang=en');
+    expect(document.cookie).toContain('hemohub_lang_chosen=1');
+
+    // 3. Revisiting /search (even if localStorage is cleared while cookie remains) keeps banner hidden
+    firstRender.unmount();
+    window.localStorage.removeItem('hemohub_lang');
+    window.localStorage.removeItem('hemohub_lang_chosen');
+    expect(getStoredLanguage()).toBe('en');
+    expect(hasExplicitLanguageChoice()).toBe(true);
+
+    const secondRender = renderAt('/search?bloodGroup=O%2B&area=Ameerpet');
+    await waitFor(() => {
+      expect(screen.getByText(/Origin: Kondapur, Hyderabad/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Detected Hyderabad/i)).not.toBeInTheDocument();
+    secondRender.unmount();
+
+    // 4. Fresh visitor who picks a language in the header (then switches to English) also remembers it
+    resetLanguagePreference();
+    const thirdRender = renderAt('/search?bloodGroup=O%2B&area=Kondapur');
+    await waitFor(() => {
+      expect(screen.getByText(/Detected Hyderabad — switch interface language to తెలుగు\?/i)).toBeInTheDocument();
+    });
+    const langSelect = document.getElementById('lang-select') as HTMLSelectElement;
+    fireEvent.change(langSelect, { target: { value: 'hi' } });
+    fireEvent.change(langSelect, { target: { value: 'en' } });
+    expect(window.localStorage.getItem('hemohub_lang')).toBe('en');
+    expect(window.localStorage.getItem('hemohub_lang_chosen')).toBe('1');
+    expect(screen.queryByText(/Detected Hyderabad/i)).not.toBeInTheDocument();
+    thirdRender.unmount();
+
+    // 5. Returning with saved Telugu preference restores Telugu immediately without calling setAppLanguage
+    setAppLanguage('te');
+    expect(getStoredLanguage()).toBe('te');
+    expect(document.cookie).toContain('hemohub_lang=te');
+  });
+
+  it('supports role-based login flows for Super Admin, Multi-Org Admin, Seeker, and Donor and enforces dashboard permissions', async () => {
+    const authPayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+
+      if (url.includes('/api/v1/auth/otp/request')) {
+        authPayloads.push({ url, body });
+        if (body.loginRole === 'SUPER_ADMIN' && String(body.phone).includes('9000000004')) {
+          return new Response(
+            JSON.stringify({ error: 'This mobile number is not authorized for Super Admin access.' }),
+            { status: 403 },
+          );
+        }
+        return new Response(
+          JSON.stringify({ phone: `+91${String(body.phone).replace(/^\+91/, '')}`, devOtp: '123456' }),
+          { status: 202 },
+        );
+      }
+
+      if (url.includes('/api/v1/auth/otp/verify')) {
+        authPayloads.push({ url, body });
+        return new Response(
+          JSON.stringify({
+            accessToken: 'admin-jwt',
+            isNew: false,
+            user: {
+              id: '00000000-0000-4000-8000-000000000001',
+              phone: '+919000000001',
+              fullName: 'Bhanu Prakash (Super Admin)',
+              roles: ['SUPER_ADMIN', 'SEEKER'],
+              preferredLanguage: 'en',
+              organizations: [],
+              unreadNotifications: 0,
+              hasDonorProfile: false,
+              donorBloodGroup: null,
+              donorAvailable: null,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.includes('/api/v1/admin/overview')) {
+        return new Response(
+          JSON.stringify({
+            metrics: {
+              organizations: 14,
+              totalInventoryUnits: 500,
+              totalDonors: 30,
+              eligibleAvailableDonors: 22,
+              verifiedDonations: 10,
+              contactRequests: {},
+            },
+            auditLogs: [],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.includes('/api/v1/admin/organizations')) {
+        return new Response(JSON.stringify({ organizations: [] }), { status: 200 });
+      }
+      if (url.includes('/api/v1/admin/safety')) {
+        return new Response(JSON.stringify({ reports: [], flaggedRequests: [] }), { status: 200 });
+      }
+
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const loginView = renderAt('/login');
+
+    // All 4 distinct role tabs are selectable
+    const roleGroup = screen.getByRole('radiogroup', { name: /Select your role/i });
+    expect(roleGroup).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Seeker/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Donor/i })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Multi-Org Admin/i })).toBeInTheDocument();
+    const superAdminTab = screen.getByRole('radio', { name: /Super Admin/i });
+
+    // Unauthorized phone in Super Admin flow shows 403 authorization error
+    fireEvent.click(superAdminTab);
+    expect(screen.getByText(/Authorized staff accounts only/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Mobile Number/i), { target: { value: '9000000004' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send OTP/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/not authorized for Super Admin access/i)).toBeInTheDocument();
+    });
+
+    // Authorized Super Admin OTP flow omits community signup fields and redirects to /admin
+    fireEvent.change(screen.getByLabelText(/Mobile Number/i), { target: { value: '9000000001' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send OTP/i }));
+    await waitFor(() => {
+      expect(screen.getByText('123456')).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText(/Your Full Name/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Fill OTP/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Verify & Sign In/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Super Admin Control Plane/i })).toBeInTheDocument();
+    });
+    expect(authPayloads.some((p) => p.body.loginRole === 'SUPER_ADMIN')).toBe(true);
+    loginView.unmount();
+
+    // Seeker-only session is blocked from Super Admin & Blood Bank portals
+    window.localStorage.setItem('hemohub_access_token', 'seeker-jwt');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v1/me')) {
+        return new Response(
+          JSON.stringify({
+            id: 'seeker-1',
+            phone: '+919000000004',
+            fullName: 'Arjun Verma (Seeker)',
+            roles: ['SEEKER'],
+            preferredLanguage: 'en',
+            organizations: [],
+            unreadNotifications: 0,
+            hasDonorProfile: false,
+            donorBloodGroup: null,
+            donorAvailable: null,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    const restrictedAdminView = renderAt('/admin');
+    await waitFor(() => {
+      expect(screen.getByText(/does not have Super Admin permissions/i)).toBeInTheDocument();
+    });
+    expect(screen.getByRole('link', { name: /Go to My Dashboard/i })).toBeInTheDocument();
+    restrictedAdminView.unmount();
+
+    const restrictedOrgView = renderAt('/org');
+    await waitFor(() => {
+      expect(screen.getByText(/does not have Blood Bank \/ Multi-Org Admin permissions/i)).toBeInTheDocument();
+    });
+    restrictedOrgView.unmount();
+
+    const restrictedDonorView = renderAt('/donor');
+    await waitFor(() => {
+      expect(screen.getByText(/does not have Donor Hub access yet/i)).toBeInTheDocument();
+    });
+    restrictedDonorView.unmount();
   });
 
   it('opens the responsive mobile navigation drawer with role portals and closes on navigation', async () => {

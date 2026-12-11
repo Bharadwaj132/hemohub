@@ -72,6 +72,7 @@ export const en = {
     goHome: 'Go home',
     and: 'and',
     acceptedCountLabel: '{{count}} accepted',
+    backToDashboard: 'Go to My Dashboard',
   },
   enums: {
     components: {
@@ -164,6 +165,9 @@ export const en = {
     expiredOtp: 'OTP has expired. Please request a new code.',
     noActiveOtp: 'No active OTP found. Please request a new code.',
     tooManyOtp: 'Too many failed OTP attempts. Please request a new code.',
+    notSuperAdmin: 'This mobile number is not authorized for Super Admin access.',
+    notOrgAdmin: 'This mobile number is not assigned to any blood bank or hospital centre.',
+    accountSuspended: 'Your account is suspended. Please contact support.',
     invalidPhone: 'Enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.',
   },
   notifications: {
@@ -389,6 +393,36 @@ export const en = {
     roleSeeker: 'Seeker (Find Blood)',
     roleDonor: 'Donor (Donate Blood)',
     roleBoth: 'Both Donor & Seeker',
+    selectRoleLabel: 'Select your role',
+    alsoEnableDonor: 'Also enable Donor features on this account',
+    alsoEnableSeeker: 'Also allow creating blood requests as Seeker',
+    adminRestrictedNotice: 'Authorized staff accounts only — new admin signups are not permitted here.',
+    roles: {
+      SEEKER: {
+        title: 'Seeker',
+        desc: 'Find blood & track requests',
+        flowNote: 'Community Seeker flow — search stock & donors, send consent requests, and track open needs.',
+        phonePlaceholder: 'e.g. 9000000004',
+      },
+      DONOR: {
+        title: 'Donor',
+        desc: 'Donate & manage QR pass',
+        flowNote: 'Community Donor flow — manage availability, 90/120-day cooldown eligibility, QR passes & alerts.',
+        phonePlaceholder: 'e.g. 9000000101',
+      },
+      ORG_ADMIN: {
+        title: 'Multi-Org Admin',
+        desc: 'Manage assigned blood banks',
+        flowNote: 'Restricted Blood Bank Admin flow — verifies assigned centres and opens the Blood Bank Portal.',
+        phonePlaceholder: 'e.g. 9000000002',
+      },
+      SUPER_ADMIN: {
+        title: 'Super Admin',
+        desc: 'Platform governance & safety',
+        flowNote: 'Restricted Super Admin flow — verifies platform administrator access and opens the Control Plane.',
+        phonePlaceholder: 'e.g. 9000000001',
+      },
+    },
     verifyBtn: 'Verify & Sign In',
     quickDemoTitle: 'One-Click Hackathon Demo Personas',
     quickDemoSubtitle: 'Select any pre-seeded persona below to generate an instant on-screen OTP:',
@@ -458,6 +492,9 @@ export const en = {
     title: 'Donor Hub & Privacy Controls',
     signInGate: 'Sign in with mobile OTP to manage your donor availability, 90-day cooldown, and consent requests.',
     signInBtn: 'Sign In with OTP',
+    roleRestrictedDesc:
+      'Your current account does not have Donor Hub access yet. Register as a donor to manage availability, eligibility, and QR passes.',
+    goToSearch: 'Go to Find Blood',
     welcomePrefix: 'Welcome,',
     phoneHiddenNote: 'Your phone number stays hidden until you approve a request.',
     availableBtnOn: 'Available for Requests',
@@ -535,6 +572,11 @@ export const en = {
     subtitle: 'Track donor approvals. Unlocked phone numbers and chat appear only after consent.',
     signInGate: 'Sign in with OTP to send contact requests and view donor approvals.',
     signInBtn: 'Sign In with OTP',
+    donorOnlyTitle: 'Seeker Access Required',
+    donorOnlyDesc:
+      'You are currently signed in with a Donor account. Enable Seeker access to create and track blood requests, or return to your Donor Hub.',
+    enableSeekerBtn: 'Enable Seeker Access',
+    goToDonorHub: 'Go to Donor Hub',
     bloodRequestsTitle: 'Blood requests',
     noBloodRequests: "No blood requests yet. Post one and we'll alert eligible donors nearby.",
     directRequestsTitle: 'Direct donor contact requests',
@@ -664,6 +706,8 @@ export const en = {
   org: {
     title: 'Blood Bank & Organization Admin Portal',
     signInGate: 'Sign in as a Blood Bank Admin (e.g. +919000000002) to manage stock.',
+    accessDenied:
+      'Your current account does not have Blood Bank / Multi-Org Admin permissions. Sign in as an authorized Multi-Org Admin or return to your dashboard.',
     noOrgAssigned:
       'You are not assigned to any organization yet. Ask a Super Admin to assign your phone number ({{phone}}) to a blood bank.',
     selectOrg: 'Active Organization',
@@ -708,6 +752,8 @@ export const en = {
   admin: {
     title: 'Super Admin Control Plane',
     signInGate: 'Super Admin privileges required. Sign in with the Super Admin persona (+919000000001).',
+    accessDenied:
+      'Your current account does not have Super Admin permissions. Sign in with an authorized Super Admin account or return to your dashboard.',
     signInBtn: 'Sign In as Super Admin',
     metricOrgs: 'Active Blood Banks / Orgs',
     metricUnits: 'Total Inventory Units',

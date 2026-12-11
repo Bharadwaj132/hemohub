@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireRole } from '../middleware/auth';
 import { recordAudit } from '../services/audit';
 import { BLOOD_GROUPS, type BloodGroup } from '../services/compatibility';
 import { computeStarTier, evaluateDonorEligibility, isAgeEligible, restDaysFor } from '../services/cooldown';
@@ -249,7 +249,11 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
   }
 });
 
-donorRouter.patch('/donor/availability', requireAuth, async (req, res, next) => {
+donorRouter.patch(
+  '/donor/availability',
+  requireAuth,
+  requireRole('DONOR', 'SUPER_ADMIN'),
+  async (req, res, next) => {
   try {
     const body = z.object({ isAvailable: z.boolean() }).parse(req.body);
     const result = await query<{ is_available: boolean; last_donation_date: string | null; sex: 'M' | 'F' | null }>(
@@ -336,7 +340,11 @@ donorRouter.get('/donor/history', requireAuth, async (req, res, next) => {
   }
 });
 
-donorRouter.post('/donor/pass', requireAuth, async (req, res, next) => {
+donorRouter.post(
+  '/donor/pass',
+  requireAuth,
+  requireRole('DONOR', 'SUPER_ADMIN'),
+  async (req, res, next) => {
   try {
     const profileRes = await query<{ blood_group: string; last_donation_date: string | null; sex: 'M' | 'F' | null }>(
       'SELECT blood_group, last_donation_date, sex FROM donor_profiles WHERE user_id = $1',
