@@ -1525,6 +1525,7 @@ describe('Hemohub PWA UI', () => {
     fireEvent.click(requestBtns[0]);
     const dialog1 = screen.getByRole('dialog');
     expect(within(dialog1).getByText(/Request Blood from 1 Eligible Donor/i)).toBeInTheDocument();
+    expect(within(dialog1).getByRole('button', { name: /^Cancel$/i })).toBeInTheDocument();
     expect(
       within(dialog1).getByText(/Your contact details \(attendee name and mobile number\) are shared with a donor once they accept/i),
     ).toBeInTheDocument();

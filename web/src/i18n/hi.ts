@@ -87,6 +87,7 @@ export const hi = {
     verifying: 'सत्यापन हो रहा है…',
     locating: 'स्थान खोजा जा रहा है…',
     close: 'बंद करें',
+    cancel: 'रद्द करें',
     dismiss: 'हटाएं',
     back: 'पीछे',
     change: 'बदलें',

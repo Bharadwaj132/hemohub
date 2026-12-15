@@ -87,6 +87,7 @@ export const kn = {
     verifying: 'ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…',
     locating: 'ಸ್ಥಳ ಗುರುತಿಸಲಾಗುತ್ತಿದೆ…',
     close: 'ಮುಚ್ಚಿ',
+    cancel: 'ರದ್ದುಮಾಡಿ',
     dismiss: 'ತೆಗೆದುಹಾಕಿ',
     back: 'ಹಿಂದಕ್ಕೆ',
     change: 'ಬದಲಾಯಿಸಿ',

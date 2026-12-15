@@ -87,6 +87,7 @@ export const te = {
     verifying: 'నిర్ధారిస్తోంది…',
     locating: 'స్థానాన్ని గుర్తిస్తోంది…',
     close: 'మూసివేయి',
+    cancel: 'రద్దు చేయి',
     dismiss: 'తీసివేయి',
     back: 'వెనుకకు',
     change: 'మార్చు',

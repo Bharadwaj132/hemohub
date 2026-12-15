@@ -88,6 +88,7 @@ export const en = {
     verifying: 'Verifying…',
     locating: 'Locating…',
     close: 'Close',
+    cancel: 'Cancel',
     dismiss: 'Dismiss',
     back: 'Back',
     change: 'Change',
