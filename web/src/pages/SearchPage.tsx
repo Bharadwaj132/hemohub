@@ -33,6 +33,39 @@ import { useAuth } from '../context/useAuth';
 import { getLanguageNativeName, hasExplicitLanguageChoice, type LanguageCode } from '../i18n';
 import { translateApiError, translateComponent } from '../i18n/format';
 
+function formatBankLocation(address: string, locality: string, city: string): string {
+  const parts = [address, locality, city].map((p) => p.trim()).filter(Boolean);
+  const deduped: string[] = [];
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    const alreadyCovered = deduped.some((existing) =>
+      existing
+        .split(',')
+        .map((seg) => seg.trim().toLowerCase())
+        .includes(lower),
+    );
+    if (!alreadyCovered) {
+      deduped.push(part);
+    }
+  }
+  return deduped.join(', ');
+}
+
+function groupInventoryByBloodGroup(
+  inventory: SearchResponse['bloodBanks'][number]['inventory'],
+): Array<{ bloodGroup: BloodGroup; items: SearchResponse['bloodBanks'][number]['inventory'] }> {
+  const map = new Map<BloodGroup, SearchResponse['bloodBanks'][number]['inventory']>();
+  for (const item of inventory.slice(0, 8)) {
+    const existing = map.get(item.bloodGroup);
+    if (existing) {
+      existing.push(item);
+    } else {
+      map.set(item.bloodGroup, [item]);
+    }
+  }
+  return Array.from(map.entries()).map(([bg, items]) => ({ bloodGroup: bg, items }));
+}
+
 export function SearchPage() {
   const { t, i18n } = useTranslation();
   const { savePreferredLanguage } = useAuth();
@@ -144,101 +177,117 @@ export function SearchPage() {
     suggestedLang !== 'en' &&
     activeLang !== suggestedLang;
 
-  const renderBankCard = (bank: SearchResponse['bloodBanks'][number]) => (
-    <article key={`bank-${bank.id}`} className="hh-card hh-result-card">
-      <div className="hh-result-card-head">
-        <div className="hh-result-badges">
-          <span className="hh-badge hh-badge-danger">
-            <Building2 size={14} /> {t('search.bloodBankBadge')}
-          </span>
-          {bank.source === 'eraktkosh_mock' && (
-            <span className="hh-badge hh-badge-info">{t('search.syncedStock')}</span>
-          )}
-          {bank.isVerified && (
-            <span className="hh-badge hh-badge-success">
-              <CheckCircle2 size={13} /> {t('common.verified')}
+  const renderBankCard = (bank: SearchResponse['bloodBanks'][number]) => {
+    const groupedInventory = groupInventoryByBloodGroup(bank.inventory);
+    const fullAddress = formatBankLocation(bank.address, bank.locality, bank.city);
+
+    return (
+      <article key={`bank-${bank.id}`} className="hh-card hh-result-card">
+        <div className="hh-result-card-head">
+          <div className="hh-result-meta-strip">
+            <span className="hh-meta-pill hh-meta-pill-bank">
+              <Building2 size={13} /> {t('search.bloodBankBadge')}
             </span>
-          )}
+            {bank.isVerified && (
+              <span className="hh-meta-inline hh-meta-inline-verified">
+                <CheckCircle2 size={13} /> {t('common.verified')}
+              </span>
+            )}
+            {bank.source === 'eraktkosh_mock' && (
+              <span className="hh-meta-inline">{t('search.syncedStock')}</span>
+            )}
+          </div>
+          <span className="hh-distance-tag hh-distance-bank">{t('common.kmValue', { km: bank.distanceKm })}</span>
         </div>
-        <span className="hh-distance-tag hh-distance-bank">{t('common.kmValue', { km: bank.distanceKm })}</span>
-      </div>
 
-      <div>
-        <h3 className="hh-result-title">{bank.name}</h3>
-        <div className="hh-muted hh-result-location">
-          <MapPin size={14} />
-          <span>{bank.address}, {bank.locality}, {bank.city}</span>
+        <div className="hh-result-identity">
+          <h3 className="hh-result-title">{bank.name}</h3>
+          <div className="hh-muted hh-result-location">
+            <MapPin size={14} />
+            <span>{fullAddress}</span>
+          </div>
         </div>
-      </div>
 
-      <div className="hh-stock-chips">
-        {bank.inventory.slice(0, 8).map((inv) => (
-          <span
-            key={`${inv.bloodGroup}-${inv.component}`}
-            className={`hh-badge hh-stock-pill ${inv.bloodGroup === bloodGroup ? 'hh-badge-danger' : 'hh-badge-neutral'}`}
-            style={inv.bloodGroup === bloodGroup ? { fontWeight: 700 } : undefined}
-          >
-            {inv.bloodGroup} · {translateComponent(inv.component, t)}: {t('common.unitsShort', { count: inv.unitsAvailable })}
-          </span>
-        ))}
-      </div>
+        {groupedInventory.length > 0 && (
+          <div className="hh-stock-panel">
+            {groupedInventory.map((group) => {
+              const isSelectedGroup = group.bloodGroup === bloodGroup;
+              return (
+                <div key={group.bloodGroup} className="hh-stock-group-row">
+                  <span
+                    className={`hh-stock-bg-tag ${isSelectedGroup ? 'hh-stock-bg-match' : 'hh-stock-bg-other'}`}
+                  >
+                    {group.bloodGroup}
+                  </span>
+                  <div className="hh-stock-items">
+                    {group.items.map((inv) => (
+                      <span key={`${inv.bloodGroup}-${inv.component}`} className="hh-stock-item">
+                        <span className="hh-stock-comp">{translateComponent(inv.component, t)}</span>
+                        <strong className="hh-stock-units">{t('common.unitsShort', { count: inv.unitsAvailable })}</strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-      <div className="hh-result-footer">
-        <div className="hh-result-actions">
-          <span className="hh-badge hh-badge-success">
+        <div className="hh-result-footer">
+          <span className="hh-contact-status hh-contact-status-public">
             <Unlock size={13} /> {t('search.bankPublicBadge')}
           </span>
-          <a href={`tel:${bank.publicPhone}`} className="hh-btn hh-btn-sm hh-btn-primary">
-            <Phone size={14} /> {bank.publicPhone}
-          </a>
+          <div className="hh-result-actions">
+            <a href={`tel:${bank.publicPhone}`} className="hh-btn hh-btn-sm hh-btn-primary">
+              <Phone size={14} /> {bank.publicPhone}
+            </a>
+            <a
+              href={bank.directionsUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="hh-btn hh-btn-sm hh-btn-secondary"
+            >
+              <Navigation size={14} /> {t('common.directions')}
+            </a>
+          </div>
         </div>
-        <a
-          href={bank.directionsUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="hh-btn hh-btn-sm hh-btn-secondary"
-        >
-          <Navigation size={14} /> {t('common.directions')}
-        </a>
-      </div>
-    </article>
-  );
+      </article>
+    );
+  };
 
   const renderDonorCard = (donor: DonorSearchResult) => (
     <article key={`donor-${donor.id}`} className="hh-card hh-result-card">
       <div className="hh-result-card-head">
-        <div className="hh-result-badges">
+        <div className="hh-result-meta-strip">
           <span className="hh-blood-pill">{donor.bloodGroup}</span>
-          <span className="hh-badge hh-badge-info">
+          <span className="hh-meta-inline hh-meta-inline-donor">
             <UserCheck size={13} /> {t('search.eligibleDonorBadge')}
           </span>
           {donor.matchType === 'COMPATIBLE' && (
-            <span className="hh-badge hh-badge-warning">{t('search.compatibleMatch')}</span>
+            <span className="hh-meta-inline hh-meta-inline-compat">{t('search.compatibleMatch')}</span>
           )}
         </div>
         <span className="hh-distance-tag hh-distance-donor">{t('common.approxKmValue', { km: donor.distanceKm })}</span>
       </div>
 
-      <div className="hh-stack" style={{ gap: 8 }}>
-        <div style={{ minWidth: 0 }}>
-          <h3 className="hh-result-title">{donor.alias}</h3>
-          <div className="hh-muted hh-result-location">
-            <MapPin size={14} />
-            <span>{t('search.areaPrivacyGrid', { locality: donor.locality, city: donor.city })}</span>
-          </div>
+      <div className="hh-result-identity">
+        <h3 className="hh-result-title">{donor.alias}</h3>
+        <div className="hh-muted hh-result-location">
+          <MapPin size={14} />
+          <span>{t('search.areaPrivacyGrid', { locality: donor.locality, city: donor.city })}</span>
         </div>
-        <div className="hh-donor-stats">
-          <span className="hh-badge hh-badge-warning">
+        <div className="hh-donor-stats-row">
+          <span className="hh-meta-inline hh-meta-inline-compat">
             <Star size={13} /> {donor.starsCount}
           </span>
-          <span className="hh-badge hh-badge-neutral">
+          <span className="hh-meta-inline">
             <Award size={13} /> {t('search.donationsCount', { count: donor.donationCount })}
           </span>
         </div>
       </div>
 
       <div className="hh-result-footer">
-        <span className="hh-badge hh-badge-neutral">
+        <span className="hh-contact-status hh-contact-status-private">
           <Lock size={13} /> {t('search.donorProtectedBadge')}
         </span>
       </div>
