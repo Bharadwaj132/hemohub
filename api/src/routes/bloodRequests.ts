@@ -18,6 +18,7 @@ import {
   loadRequest,
   maxAllowedWave,
   MAX_WAVE,
+  notifyDirectTargetDonor,
   notifyNearbyEligibleDonorsOnSubmit,
   WAVE_RADII_KM,
   type BloodRequestRow,
@@ -25,7 +26,7 @@ import {
 import { dispatchNotification } from '../services/notifications';
 import { maskDonorAlias, normalizeIndianPhone } from '../services/phones';
 import { detectFlags } from '../services/safety';
-import { pushToUser } from '../ws/hub';
+import { broadcastPublicEvent, pushToUser } from '../ws/hub';
 
 export const bloodRequestsRouter = Router();
 
@@ -47,6 +48,7 @@ const CreateSchema = z.object({
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
   notes: z.string().trim().max(400).optional().default(''),
+  targetDonorId: z.string().uuid().optional(),
   consentGiven: z.literal(true, {
     errorMap: () => ({ message: 'Please agree to share your contact with donors who accept.' }),
   }),
@@ -117,6 +119,7 @@ function serialize(r: BloodRequestRow) {
     lastWaveAt: r.last_wave_at,
     isVerified: r.is_verified,
     recurringRegistrationId: r.recurring_registration_id ?? null,
+    targetDonorId: r.target_donor_id ?? null,
     flagged: r.flagged,
     flagReasons: r.flag_reasons,
     expiresAt: r.expires_at,
@@ -146,6 +149,7 @@ export async function createRequest(
     lng: number;
     notes: string;
     recurringRegistrationId?: string | null;
+    targetDonorId?: string | null;
     isVerified?: boolean;
     verifiedByOrg?: string | null;
   },
@@ -157,8 +161,8 @@ export async function createRequest(
       requester_id, patient_name, blood_group, component, units_needed, urgency, is_sos,
       hospital_name, area_label, lat, lng, notes, flagged, flag_reasons,
       patient_first_name, patient_last_name, attendee_first_name, attendee_last_name, attendee_phone, required_date,
-      recurring_registration_id, is_verified, verified_by_org, verified_at
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,CASE WHEN $22::boolean THEN NOW() ELSE NULL END)
+      recurring_registration_id, target_donor_id, is_verified, verified_by_org, verified_at
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,CASE WHEN $23::boolean THEN NOW() ELSE NULL END)
     RETURNING *`,
     [
       requesterId,
@@ -182,6 +186,7 @@ export async function createRequest(
       input.attendeePhone ?? '',
       input.requiredDate ?? null,
       input.recurringRegistrationId ?? null,
+      input.targetDonorId ?? null,
       preVerified,
       input.verifiedByOrg ?? null,
     ],
@@ -287,6 +292,81 @@ bloodRequestsRouter.post('/blood-requests', requireAuth, async (req, res, next) 
       res.status(400).json({ error: 'Required date cannot be in the past.' });
       return;
     }
+
+    if (parsed.targetDonorId) {
+      if (parsed.targetDonorId === req.user!.id) {
+        res.status(400).json({ error: 'You cannot send a blood request to yourself.' });
+        return;
+      }
+      const targetRes = await query<{
+        user_id: string;
+        blood_group: BloodGroup;
+        is_available: boolean;
+        last_donation_date: string | null;
+        birth_year: number | null;
+        sex: 'M' | 'F' | null;
+        is_active: boolean;
+        is_blocked: boolean;
+      }>(
+        `SELECT dp.user_id, dp.blood_group, dp.is_available, dp.last_donation_date, dp.birth_year, dp.sex, u.is_active,
+                EXISTS (
+                  SELECT 1 FROM user_blocks b
+                  WHERE (b.blocker_id = $2 AND b.blocked_id = dp.user_id)
+                     OR (b.blocker_id = dp.user_id AND b.blocked_id = $2)
+                ) AS is_blocked
+         FROM donor_profiles dp
+         JOIN users u ON u.id = dp.user_id
+         WHERE dp.user_id = $1`,
+        [parsed.targetDonorId, req.user!.id],
+      );
+      const target = targetRes.rows[0];
+      if (!target || !target.is_active) {
+        res.status(404).json({ error: 'Selected donor was not found.' });
+        return;
+      }
+      if (target.is_blocked) {
+        res.status(403).json({ error: 'You cannot send a request to this donor.' });
+        return;
+      }
+      if (!target.is_available) {
+        res.status(409).json({ error: 'This donor is currently unavailable.' });
+        return;
+      }
+      const elig = evaluateDonorEligibility(target.last_donation_date, new Date(), restDaysFor(target.sex));
+      if (!elig.isEligible) {
+        res.status(409).json({
+          error: `Selected donor is in their safety rest period until ${elig.nextEligibleDate}.`,
+        });
+        return;
+      }
+      if (!isAgeEligible(target.birth_year)) {
+        res.status(409).json({ error: 'Selected donor is outside the eligible age range (18–65).' });
+        return;
+      }
+      if (!getCompatibleGroups(parsed.bloodGroup, parsed.component, true).includes(target.blood_group)) {
+        res.status(409).json({
+          error: `Selected donor (${target.blood_group}) is not compatible with ${parsed.bloodGroup}.`,
+        });
+        return;
+      }
+      const existingDirect = await query<{ id: string }>(
+        `SELECT br.id
+         FROM blood_requests br
+         JOIN blood_request_responses brr ON brr.request_id = br.id AND brr.donor_id = $2
+         WHERE br.requester_id = $1
+           AND br.target_donor_id = $2
+           AND br.status = 'OPEN'
+           AND br.expires_at > NOW()
+           AND brr.status IN ('ALERTED', 'ACCEPTED_SHARE', 'ACCEPTED_PRIVATE')
+         LIMIT 1`,
+        [req.user!.id, parsed.targetDonorId],
+      );
+      if (existingDirect.rows[0]) {
+        res.status(409).json({ error: 'You already have an active request sent to this donor.' });
+        return;
+      }
+    }
+
     const coords = await resolveCoords(parsed.areaLabel || parsed.hospitalName, parsed.lat, parsed.lng);
     const r = await createRequest(req.user!.id, {
       ...parsed,
@@ -295,13 +375,21 @@ bloodRequestsRouter.post('/blood-requests', requireAuth, async (req, res, next) 
       isSos: false,
       ...coords,
     });
-    const { alerted, centresAlerted } = await notifyNearbyEligibleDonorsOnSubmit(r);
+    const { alerted, centresAlerted } = parsed.targetDonorId
+      ? { ...(await notifyDirectTargetDonor(r, parsed.targetDonorId)), centresAlerted: 0 }
+      : await notifyNearbyEligibleDonorsOnSubmit(r);
     await recordAudit(req.user!.id, 'blood_request.created', 'blood_request', r.id, {
       bloodGroup: r.blood_group,
       urgency: r.urgency,
       alerted,
+      targetDonorId: parsed.targetDonorId ?? null,
       flagged: r.flagged,
     });
+    if (parsed.targetDonorId) {
+      pushToUser(parsed.targetDonorId, { type: 'blood-request:updated', payload: { id: r.id } });
+    } else if (!r.flagged || r.is_verified) {
+      broadcastPublicEvent({ type: 'feed:updated', payload: { id: r.id, status: 'OPEN' } });
+    }
     const detail = await buildDetail((await loadRequest(r.id))!);
     res.status(201).json({ ...detail, alerted, centresAlerted });
   } catch (err) {
@@ -330,6 +418,7 @@ bloodRequestsRouter.post('/blood-requests/sos', requireAuth, async (req, res, ne
     const { alerted } = await expandWave(r, MAX_WAVE);
     const centresAlerted = await alertNearbyCentres(r);
     await recordAudit(req.user!.id, 'blood_request.sos', 'blood_request', r.id, { bloodGroup: r.blood_group });
+    broadcastPublicEvent({ type: 'feed:updated', payload: { id: r.id, status: 'OPEN' } });
     const detail = await buildDetail((await loadRequest(r.id))!);
     res.status(201).json({ ...detail, alerted, centresAlerted });
   } catch (err) {
@@ -377,42 +466,56 @@ bloodRequestsRouter.get('/blood-requests/feed', optionalAuth, async (req, res, n
     }
     lat = Number.isFinite(lat) ? lat : 17.44;
     lng = Number.isFinite(lng) ? lng : 78.38;
+    const radiusRaw = req.query.radiusKm !== undefined ? Number(req.query.radiusKm) : 40;
+    const radiusKm = Number.isFinite(radiusRaw) ? Math.min(100, Math.max(1, radiusRaw)) : 40;
 
     const rows = await query<BloodRequestRow & { my_status: string | null }>(
       `SELECT br.*,
               (SELECT x.status FROM blood_request_responses x WHERE x.request_id = br.id AND x.donor_id = $1) AS my_status
        FROM blood_requests br
        WHERE br.status = 'OPEN' AND br.expires_at > NOW()
+         AND br.target_donor_id IS NULL
          AND (br.is_verified = TRUE OR br.flagged = FALSE)
        ORDER BY br.is_sos DESC, br.created_at DESC
        LIMIT 60`,
       [req.user?.id ?? null],
     );
 
-    const feed = rows.rows
-      .map((r) => {
-        const distanceKm = haversineKm(lat!, lng!, r.lat, r.lng);
-        const canHelp = donorGroup ? getCompatibleGroups(r.blood_group, r.component, true).includes(donorGroup) : null;
-        return {
-          id: r.id,
-          bloodGroup: r.blood_group,
-          component: r.component,
-          unitsNeeded: r.units_needed,
-          unitsFulfilled: r.units_fulfilled,
-          urgency: r.urgency,
-          isSos: r.is_sos,
-          hospitalName: r.hospital_name,
-          areaLabel: r.area_label,
-          isVerified: r.is_verified,
-          requiredDate: r.required_date ? String(r.required_date).slice(0, 10) : null,
-          distanceKm,
-          createdAt: r.created_at,
-          isMine: req.user?.id === r.requester_id,
-          myStatus: r.my_status,
-          canHelp,
-        };
-      })
-      .filter((f) => f.distanceKm <= 40)
+    const mapFeedRow = (r: BloodRequestRow & { my_status: string | null }) => {
+      const distanceKm = haversineKm(lat!, lng!, r.lat, r.lng);
+      const canHelp = donorGroup ? getCompatibleGroups(r.blood_group, r.component, true).includes(donorGroup) : null;
+      return {
+        id: r.id,
+        bloodGroup: r.blood_group,
+        component: r.component,
+        unitsNeeded: r.units_needed,
+        unitsFulfilled: r.units_fulfilled,
+        unitsLeft: Math.max(1, r.units_needed - r.units_fulfilled),
+        urgency: r.urgency,
+        isSos: r.is_sos,
+        hospitalName: r.hospital_name,
+        areaLabel: r.area_label,
+        isVerified: r.is_verified,
+        requiredDate: r.required_date ? String(r.required_date).slice(0, 10) : null,
+        distanceKm,
+        createdAt: r.created_at,
+        isMine: req.user?.id === r.requester_id,
+        myStatus: r.my_status,
+        canHelp,
+      };
+    };
+
+    const uniqueById = new Map<string, ReturnType<typeof mapFeedRow>>();
+
+    for (const r of rows.rows) {
+      if (uniqueById.has(r.id)) continue;
+      const mapped = mapFeedRow(r);
+      if (mapped.distanceKm <= radiusKm) {
+        uniqueById.set(r.id, mapped);
+      }
+    }
+
+    const feed = [...uniqueById.values()]
       .sort((a, b) => Number(b.isSos) - Number(a.isSos) || a.distanceKm - b.distanceKm)
       .slice(0, 20);
 
@@ -426,7 +529,7 @@ bloodRequestsRouter.get('/blood-requests/feed', optionalAuth, async (req, res, n
 bloodRequestsRouter.get('/blood-requests/:id/public', async (req, res, next) => {
   try {
     const r = await loadRequest(String(req.params.id));
-    if (!r || (r.flagged && !r.is_verified)) {
+    if (!r || r.target_donor_id || (r.flagged && !r.is_verified)) {
       res.status(404).json({ error: 'Request not found.' });
       return;
     }
@@ -479,11 +582,13 @@ bloodRequestsRouter.post('/blood-requests/:id/expand', requireAuth, async (req, 
     if (!canExpand(r)) {
       res.status(409).json({
         error:
-          r.status !== 'OPEN'
-            ? 'This request is closed.'
-            : r.wave >= MAX_WAVE
-              ? 'Already searching the widest area (40 km).'
-              : 'Unverified requests reach only the nearest donors until a blood centre verifies them.',
+          r.target_donor_id
+            ? 'Direct donor requests notify only the selected donor. Submit a broadcast request to alert more donors.'
+            : r.status !== 'OPEN'
+              ? 'This request is closed.'
+              : r.wave >= MAX_WAVE
+                ? 'Already searching the widest area (40 km).'
+                : 'Unverified requests reach only the nearest donors until a blood centre verifies them.',
       });
       return;
     }
@@ -561,6 +666,7 @@ async function closeRequest(id: string, userId: string, status: 'CANCELLED' | 'F
     pushToUser(d.donor_id, { type: 'blood-request:updated', payload: { id } });
   }
   await recordAudit(userId, `blood_request.${status.toLowerCase()}`, 'blood_request', id);
+  broadcastPublicEvent({ type: 'feed:updated', payload: { id, status } });
   return { ok: true as const };
 }
 
@@ -603,11 +709,12 @@ bloodRequestsRouter.get('/donor/alerts', requireAuth, async (req, res, next) => 
         contact_request_id: string | null;
         alerted_at: string;
         requester_name: string;
+        requester_phone: string;
       }
     >(
       `SELECT br.*, brr.id AS response_id, brr.status AS response_status, brr.distance_km,
               brr.self_initiated, brr.contact_request_id, brr.created_at AS alerted_at,
-              u.full_name AS requester_name
+              u.full_name AS requester_name, u.phone AS requester_phone
        FROM blood_request_responses brr
        JOIN blood_requests br ON br.id = brr.request_id
        JOIN users u ON u.id = br.requester_id
@@ -617,15 +724,34 @@ bloodRequestsRouter.get('/donor/alerts', requireAuth, async (req, res, next) => 
       [req.user!.id],
     );
     res.json({
-      alerts: rows.rows.map((r) => ({
-        responseId: r.response_id,
-        responseStatus: r.response_status,
-        distanceKm: r.distance_km,
-        contactRequestId: r.contact_request_id,
-        alertedAt: r.alerted_at,
-        requesterName: r.requester_name || 'Requester',
-        request: serialize(r),
-      })),
+      alerts: rows.rows.map((r) => {
+        const showRequester =
+          (r.response_status === 'ACCEPTED_SHARE' || r.response_status === 'ACCEPTED_PRIVATE') &&
+          r.status === 'OPEN';
+        const attendeeName = `${r.attendee_first_name} ${r.attendee_last_name}`.trim();
+        const serialized = serialize(r);
+        return {
+          responseId: r.response_id,
+          responseStatus: r.response_status,
+          distanceKm: r.distance_km,
+          contactRequestId: r.contact_request_id,
+          alertedAt: r.alerted_at,
+          requesterName: showRequester ? r.requester_name || attendeeName || 'Requester' : 'Requester',
+          requesterPhone: showRequester ? r.attendee_phone || r.requester_phone || null : null,
+          attendeeName: showRequester ? attendeeName || r.requester_name || null : null,
+          request: showRequester
+            ? serialized
+            : {
+                ...serialized,
+                patientName: '',
+                patientFirstName: '',
+                patientLastName: '',
+                attendeeFirstName: '',
+                attendeeLastName: '',
+                attendeePhone: '',
+              },
+        };
+      }),
     });
   } catch (err) {
     next(err);
@@ -643,6 +769,10 @@ bloodRequestsRouter.post('/blood-requests/:id/respond', requireAuth, async (req,
     }
     if (r.requester_id === donorId) {
       res.status(400).json({ error: 'You cannot respond to your own request.' });
+      return;
+    }
+    if (r.target_donor_id && r.target_donor_id !== donorId) {
+      res.status(403).json({ error: 'This direct blood request is addressed to another donor.' });
       return;
     }
     if (r.status !== 'OPEN' && action !== 'WITHDRAW') {
@@ -810,7 +940,7 @@ bloodRequestsRouter.post('/blood-requests/:id/respond', requireAuth, async (req,
     });
 
     let replacements = 0;
-    if (r.status === 'OPEN') {
+    if (r.status === 'OPEN' && !r.target_donor_id) {
       replacements = await alertDonorsUpToWave(r, r.wave);
       if (replacements === 0 && canExpand(r)) {
         replacements = (await expandWave(r)).alerted;
@@ -819,9 +949,11 @@ bloodRequestsRouter.post('/blood-requests/:id/respond', requireAuth, async (req,
     await notifyRequester(
       r,
       'A donor withdrew',
-      replacements > 0
-        ? `We alerted ${replacements} more donor(s) automatically.`
-        : 'We are still looking. You can widen the search from your request.',
+      r.target_donor_id
+        ? 'The selected donor withdrew their response. You can request another eligible donor or submit a broadcast request.'
+        : replacements > 0
+          ? `We alerted ${replacements} more donor(s) automatically.`
+          : 'We are still looking. You can widen the search from your request.',
       'BLOOD_REQUEST_WITHDRAWN',
     );
     await recordAudit(donorId, 'blood_request.withdraw', 'blood_request', r.id, { replacements });

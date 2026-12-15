@@ -180,11 +180,7 @@ a {
     display: flex;
     flex: 1 1 auto;
     justify-content: safe center;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .hh-nav-links::-webkit-scrollbar {
-    display: none;
+    overflow: visible;
   }
 }
 
@@ -1839,9 +1835,70 @@ body { background: #fff; }
   display: flex;
   align-items: center;
   white-space: nowrap;
-  animation: hh-marquee 38s linear infinite;
+  animation: hh-marquee var(--hh-ticker-duration, 38s) linear infinite;
 }
-.hh-ticker-track span { padding-right: 24px; }
+.hh-ticker:hover .hh-ticker-track,
+.hh-ticker:focus-within .hh-ticker-track {
+  animation-play-state: paused;
+}
+.hh-ticker-segment {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.hh-ticker-caution {
+  padding-right: 12px;
+}
+.hh-ticker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-right: 12px;
+}
+.hh-ticker-urgent {
+  background: #18181b;
+  color: #fde047;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+}
+.hh-ticker-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  color: var(--hh-primary);
+  font-weight: 700;
+  font-size: 0.76rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  line-height: 1.3;
+}
+.hh-ticker-action {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(24, 24, 27, 0.9);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-decoration: none;
+  line-height: 1.35;
+  transition: background 150ms ease;
+}
+.hh-ticker-action:hover {
+  background: #09090b;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-ticker-track {
+    animation: none;
+    overflow-x: auto;
+  }
+}
 @keyframes hh-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
 .hh-header {
@@ -2716,4 +2773,138 @@ body { background: #fff; }
   .hh-role-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ===================== Donate Dropdown & Camps Schedule ===================== */
+.hh-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.hh-dropdown-trigger {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.hh-nav-link.hh-dropdown-trigger:not(.active):not(:hover) {
+  border: none;
+  background: transparent;
+}
+
+.hh-nav-link.hh-dropdown-trigger {
+  border: none;
+}
+
+.hh-dropdown-trigger.hh-btn-dark {
+  background: #18181b;
+  color: #fff;
+}
+
+.hh-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  min-width: 270px;
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hh-dropdown-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: calc(var(--radius) - 4px);
+  text-decoration: none;
+  color: var(--foreground);
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.hh-dropdown-item:hover {
+  background: var(--muted);
+}
+
+.hh-dropdown-item.active {
+  background: var(--accent);
+  color: var(--hh-primary);
+}
+
+.hh-dropdown-icon {
+  margin-top: 2px;
+  color: var(--hh-primary);
+  flex-shrink: 0;
+}
+
+.hh-dropdown-item strong {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.hh-dropdown-item small {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--muted-foreground);
+  line-height: 1.3;
+  margin-top: 2px;
+}
+
+.hh-mobile-nav-group {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+  padding: 10px 10px 2px;
+}
+
+.hh-camps-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 768px) {
+  .hh-camps-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.hh-camps-table-wrap {
+  padding: 0;
+  overflow-x: auto;
+}
+
+.hh-camps-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.hh-camps-table th,
+.hh-camps-table td {
+  padding: 11px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.hh-camps-table th {
+  background: var(--muted);
+  font-weight: 600;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+.hh-camps-table tbody tr:hover {
+  background: rgba(244, 244, 245, 0.55);
 }

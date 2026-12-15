@@ -1,14 +1,13 @@
 import { OrgRequestsPanel } from '../components/OrgRequestsPanel';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Calendar, Camera, Minus, Plus, QrCode, Save } from 'lucide-react';
-import QrScanner from 'qr-scanner';
-import { useEffect, useRef, useState } from 'react';
+import { Building2, Calendar, Minus, Plus, Save } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { BLOOD_GROUPS, COMPONENTS, type BloodComponent, type BloodGroup } from '../api/types';
 import { useAuth } from '../context/useAuth';
-import { translateApiError, translateComponent } from '../i18n/format';
+import { translateComponent } from '../i18n/format';
 import { getDefaultDashboardForUser, isOrgAdminUser } from '../utils/roles';
 
 interface OrgSummary {
@@ -91,62 +90,6 @@ export function OrgPortalPage() {
       void queryClient.invalidateQueries({ queryKey: ['search'] });
     },
   });
-
-  // QR Donation Recording
-  const [codeOrToken, setCodeOrToken] = useState('');
-  const [addToInv, setAddToInv] = useState(true);
-  const [donationSuccess, setDonationSuccess] = useState<{ bloodGroup: string; count: number } | null>(null);
-  const [donationError, setDonationError] = useState<string | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const scannerRef = useRef<QrScanner | null>(null);
-
-  const recordDonation = useMutation({
-    mutationFn: (value: string) =>
-      apiFetch<{ bloodGroup: string; newDonationCount: number; starsCount: number }>(
-        `/org-admin/organizations/${selectedOrgId}/donations/record`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            codeOrToken: value,
-            component: selectedComponent,
-            addToInventory: addToInv,
-          }),
-        },
-      ),
-    onSuccess: (res) => {
-      setDonationError(null);
-      setCodeOrToken('');
-      setDonationSuccess({ bloodGroup: res.bloodGroup, count: res.newDonationCount });
-      void queryClient.invalidateQueries({ queryKey: ['org-admin', 'inventory', selectedOrgId] });
-      void queryClient.invalidateQueries({ queryKey: ['search'] });
-    },
-    onError: (err) => {
-      setDonationSuccess(null);
-      setDonationError(translateApiError(err, t, 'errors.verifyPass'));
-    },
-  });
-
-  useEffect(() => {
-    if (!scanning || !videoRef.current) return;
-    const scanner = new QrScanner(
-      videoRef.current,
-      (result) => {
-        setCodeOrToken(result.data);
-        setScanning(false);
-      },
-      { highlightScanRegion: true },
-    );
-    scannerRef.current = scanner;
-    scanner.start().catch(() => {
-      setScanning(false);
-      setDonationError(t('errors.cameraUnavailable'));
-    });
-    return () => {
-      scanner.stop();
-      scanner.destroy();
-    };
-  }, [scanning, t]);
 
   // Create Blood Camp
   const [campTitle, setCampTitle] = useState('');
@@ -240,8 +183,6 @@ export function OrgPortalPage() {
             onChange={(e) => {
               setSelectedOrgId(e.target.value);
               setInvSaved(false);
-              setDonationSuccess(null);
-              setDonationError(null);
               setCampNotifiedCount(null);
             }}
           >
@@ -264,8 +205,6 @@ export function OrgPortalPage() {
               onClick={() => {
                 setSelectedOrgId(o.id);
                 setInvSaved(false);
-                setDonationSuccess(null);
-                setDonationError(null);
                 setCampNotifiedCount(null);
               }}
             >
@@ -365,79 +304,8 @@ export function OrgPortalPage() {
         </div>
       </section>
 
-      <div className="hh-grid-2" style={{ alignItems: 'start' }}>
-        <section className="hh-card hh-stack">
-          <div className="hh-between">
-            <h2 style={{ margin: 0, fontSize: '1.12rem' }}>{t('org.recordDonationTitle')}</h2>
-            <button
-              type="button"
-              className="hh-btn hh-btn-sm hh-btn-secondary"
-              onClick={() => setScanning((s) => !s)}
-            >
-              <Camera size={15} /> {scanning ? t('org.stopCamera') : t('org.scanCamera')}
-            </button>
-          </div>
-
-          {scanning && (
-            <video
-              ref={videoRef}
-              style={{ width: '100%', borderRadius: 10, maxHeight: 220, background: '#000', objectFit: 'cover' }}
-            />
-          )}
-
-          {donationSuccess && (
-            <div className="hh-alert hh-alert-success">
-              {t('org.donationVerifiedMsg', {
-                group: donationSuccess.bloodGroup,
-                count: donationSuccess.count,
-              })}
-            </div>
-          )}
-          {donationError && <div className="hh-alert hh-alert-danger">{donationError}</div>}
-
-          <form
-            className="hh-stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              recordDonation.mutate(codeOrToken);
-            }}
-          >
-            <div>
-              <label className="hh-label" htmlFor="pass-code-input">
-                {t('org.passCodeLabel')}
-              </label>
-              <input
-                id="pass-code-input"
-                type="text"
-                className="hh-input"
-                placeholder={t('org.passCodePlaceholder')}
-                value={codeOrToken}
-                onChange={(e) => setCodeOrToken(e.target.value)}
-                required
-              />
-            </div>
-
-            <label className="hh-row" style={{ cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={addToInv}
-                onChange={(e) => setAddToInv(e.target.checked)}
-              />
-              <span>{t('org.addToInvLabel', { component: translateComponent(selectedComponent, t) })}</span>
-            </label>
-
-            <button
-              type="submit"
-              className="hh-btn hh-btn-primary"
-              disabled={recordDonation.isPending || !codeOrToken.trim()}
-            >
-              <QrCode size={16} /> {t('org.verifyRecordBtn')}
-            </button>
-          </form>
-        </section>
-
-        <section className="hh-card hh-stack">
-          <h2 style={{ margin: 0, fontSize: '1.12rem' }}>{t('org.createCampTitle')}</h2>
+      <section className="hh-card hh-stack">
+        <h2 style={{ margin: 0, fontSize: '1.12rem' }}>{t('org.createCampTitle')}</h2>
           {campNotifiedCount !== null && (
             <div className="hh-alert hh-alert-success">
               {t('org.campPublishedMsg', { count: campNotifiedCount })}
@@ -485,7 +353,6 @@ export function OrgPortalPage() {
             </button>
           </form>
         </section>
-      </div>
     </div>
   );
 }

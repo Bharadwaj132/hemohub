@@ -16,6 +16,7 @@ import {
   type RecurringRegistrationRow,
 } from '../services/recurring';
 import { detectFlags } from '../services/safety';
+import { broadcastPublicEvent } from '../ws/hub';
 import { buildDetail, createRequest, resolveCoords, zodError } from './bloodRequests';
 
 export const recurringRouter = Router();
@@ -393,6 +394,9 @@ recurringRouter.post('/recurring-registrations/:id/confirm-cycle', requireAuth, 
     );
 
     const { alerted, centresAlerted } = await notifyNearbyEligibleDonorsOnSubmit(requestRow);
+    if (!requestRow.flagged || requestRow.is_verified) {
+      broadcastPublicEvent({ type: 'feed:updated', payload: { id: requestRow.id, status: 'OPEN' } });
+    }
     await recordAudit(req.user!.id, 'recurring_patient.cycle_confirmed', 'recurring_registration', existing.id, {
       bloodRequestId: requestRow.id,
       alerted,

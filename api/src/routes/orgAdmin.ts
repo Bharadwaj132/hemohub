@@ -10,6 +10,7 @@ import { dispatchNotification } from '../services/notifications';
 import { getCompatibleGroups, type BloodGroup } from '../services/compatibility';
 import { evaluateDonorEligibility, isAgeEligible, restDaysFor } from '../services/cooldown';
 import { loadRequest, WEEKLY_ALERT_CAP } from '../services/matching';
+import { broadcastPublicEvent } from '../ws/hub';
 
 export const orgAdminRouter = Router();
 
@@ -33,6 +34,9 @@ const CreateCampSchema = z.object({
   startsAt: z.string().min(10),
   endsAt: z.string().min(10),
   description: z.string().max(400).optional().default(''),
+  organizedBy: z.string().trim().max(140).optional(),
+  contactPhone: z.string().trim().max(24).optional(),
+  campType: z.string().trim().max(60).optional(),
 });
 
 const RecordDonationSchema = z.object({
@@ -203,10 +207,12 @@ orgAdminRouter.post(
         name: string;
         locality: string;
         city: string;
+        state: string;
         address: string;
         lat: number;
         lng: number;
-      }>('SELECT id, name, locality, city, address, lat, lng FROM organizations WHERE id = $1', [
+        public_phone: string;
+      }>('SELECT id, name, locality, city, state, address, lat, lng, public_phone FROM organizations WHERE id = $1', [
         req.params.orgId,
       ]);
       const org = orgRes.rows[0];
@@ -217,19 +223,26 @@ orgAdminRouter.post(
 
       const inserted = await query<{ id: string }>(
         `INSERT INTO blood_camps (
-          organization_id, title, locality, city, address, lat, lng, starts_at, ends_at, description, created_by
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+          organization_id, title, locality, city, state, district, address, lat, lng,
+          starts_at, ends_at, conducted_by, organized_by, contact_phone, camp_type, source, description, created_by
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'hemohub_org',$16,$17)
         RETURNING id`,
         [
           org.id,
           parsed.title,
           parsed.locality ?? org.locality,
           org.city,
+          org.state,
+          org.city,
           parsed.address ?? org.address,
           org.lat,
           org.lng,
           parsed.startsAt,
           parsed.endsAt,
+          org.name,
+          parsed.organizedBy?.trim() || org.name,
+          parsed.contactPhone?.trim() || org.public_phone,
+          parsed.campType?.trim() || 'Voluntary Camp',
           parsed.description,
           req.user!.id,
         ],
@@ -685,6 +698,7 @@ orgAdminRouter.post(
         [req.params.orgId, r.id],
       );
       await recordAudit(req.user!.id, 'blood_request.verified', 'blood_request', r.id, { organizationId: req.params.orgId });
+      broadcastPublicEvent({ type: 'feed:updated', payload: { id: r.id, status: 'OPEN', isVerified: true } });
       await dispatchNotification({
         userId: r.requester_id,
         channels: ['IN_APP'],

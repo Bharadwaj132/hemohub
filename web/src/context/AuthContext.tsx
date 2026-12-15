@@ -54,11 +54,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refreshUser();
   }, [refreshUser]);
 
-  // Live WebSocket subscription for instant contact-unlock, chat, and alert updates
+  // Live WebSocket subscription for public 15 km ticker updates + authenticated alerts/chat
   useEffect(() => {
-    if (!token || typeof window === 'undefined' || !('WebSocket' in window)) return;
+    if (import.meta.env.MODE === 'test' || typeof window === 'undefined' || !('WebSocket' in window)) return;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`);
+    const wsUrl = token
+      ? `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`
+      : `${protocol}//${window.location.host}/ws`;
+    const ws = new WebSocket(wsUrl);
 
     ws.onmessage = (event) => {
       try {
@@ -70,9 +73,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (msg.payload?.title) setLiveBanner(msg.payload.title);
           void queryClient.invalidateQueries({ queryKey: ['notifications'] });
           void refreshUser();
+        } else if (msg.type === 'feed:updated') {
+          void queryClient.invalidateQueries({ queryKey: ['feed'] });
+          void queryClient.invalidateQueries({ queryKey: ['public-request'] });
         } else if (msg.type === 'request:updated' || msg.type === 'blood-request:updated') {
           void queryClient.invalidateQueries({ queryKey: ['blood-request'] });
           void queryClient.invalidateQueries({ queryKey: ['blood-requests'] });
+          void queryClient.invalidateQueries({ queryKey: ['public-request'] });
           void queryClient.invalidateQueries({ queryKey: ['feed'] });
           void queryClient.invalidateQueries({ queryKey: ['requests'] });
           void queryClient.invalidateQueries({ queryKey: ['search'] });

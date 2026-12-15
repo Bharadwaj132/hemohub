@@ -1,6 +1,9 @@
+import http from 'http';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
 import { createApp } from '../src/app';
+import { attachWebSocketHub } from '../src/ws/hub';
 import { runMigrations } from '../src/db/migrate';
 import { closePool, query } from '../src/db/pool';
 import { seedDatabase } from '../src/db/seed';
@@ -508,5 +511,328 @@ describe.skipIf(!runDbTests)('Hemohub API End-to-End Integration', () => {
     await query('DELETE FROM blood_requests WHERE id = $1', [cycleReqId]);
     await query('DELETE FROM recurring_patient_registrations WHERE id = $1', [regId]);
     await query('DELETE FROM users WHERE id IN ($1, $2, $3)', [seeker.userId, optInDonor.userId, standardDonor.userId]);
+  });
+
+  it('lists merged e-RaktKosh mock and org-published blood donation camps with state, district, search, and GPS sorting', async () => {
+    const allRes = await request(app).get('/api/v1/camps');
+    expect(allRes.status).toBe(200);
+    expect(allRes.body.syncMeta.source).toBe('eraktkosh_mock');
+    expect(allRes.body.states).toEqual(['Delhi', 'Karnataka', 'Telangana']);
+    expect(allRes.body.camps.some((c: { source: string }) => c.source === 'eraktkosh_mock')).toBe(true);
+
+    // Filter by state & verify districts narrow cleanly
+    const karnatakaRes = await request(app).get('/api/v1/camps?state=Karnataka');
+    expect(karnatakaRes.status).toBe(200);
+    expect(karnatakaRes.body.districts).toEqual(['Bengaluru Urban']);
+    expect(karnatakaRes.body.camps.every((c: { state: string }) => c.state === 'Karnataka')).toBe(true);
+
+    // GPS sorting near AIIMS Delhi places Delhi camps first with populated distance_km
+    const gpsRes = await request(app).get('/api/v1/camps?lat=28.5672&lng=77.21');
+    expect(gpsRes.status).toBe(200);
+    expect(gpsRes.body.camps[0].state).toBe('Delhi');
+    expect(gpsRes.body.camps[0].distance_km).toBeLessThan(5);
+
+    // Org Admin publishes a new camp with organizer details and sees it merged in /camps
+    const orgAdmin = await loginWithDemoPhone('9000000002');
+    const orgsRes = await request(app)
+      .get('/api/v1/org-admin/organizations')
+      .set('Authorization', `Bearer ${orgAdmin.token}`);
+    const orgId = orgsRes.body.organizations[0].id;
+
+    const startsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+    const endsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000 + 5 * 60 * 60 * 1000).toISOString();
+    const createCampRes = await request(app)
+      .post(`/api/v1/org-admin/organizations/${orgId}/camps`)
+      .set('Authorization', `Bearer ${orgAdmin.token}`)
+      .send({
+        title: 'eRaktKosh Verified Integration Drive',
+        locality: 'Kondapur',
+        startsAt,
+        endsAt,
+        organizedBy: 'Kondapur Tech Volunteers',
+        contactPhone: '+914044885099',
+        description: 'Integration test camp entry',
+      });
+    expect(createCampRes.status).toBe(201);
+    const createdCampId = createCampRes.body.id;
+
+    const searchCampRes = await request(app).get('/api/v1/camps?q=Integration%20Drive');
+    expect(searchCampRes.status).toBe(200);
+    const matched = searchCampRes.body.camps.find((c: { id: string }) => c.id === createdCampId);
+    expect(matched).toBeDefined();
+    expect(matched.organized_by).toBe('Kondapur Tech Volunteers');
+    expect(matched.contact_phone).toBe('+914044885099');
+    expect(matched.source).toBe('hemohub_org');
+
+    await query('DELETE FROM blood_camps WHERE id = $1', [createdCampId]);
+  });
+
+  it('returns active requests across all blood groups within 15 km without duplicates or patient PII, and broadcasts public updates', async () => {
+    const donor = await loginWithDemoPhone('9000000101'); // O+ Kondapur donor
+    const seeker = await loginWithDemoPhone('9000000192');
+    const today = new Date().toISOString().slice(0, 10);
+
+    // 1. Incompatible B- request inside 15 km of Kondapur
+    const nearRes = await request(app)
+      .post('/api/v1/blood-requests')
+      .set('Authorization', `Bearer ${seeker.token}`)
+      .send({
+        patientFirstName: 'SecretPatientFirst',
+        patientLastName: 'SecretPatientLast',
+        attendeeFirstName: 'SecretAttendeeFirst',
+        attendeeLastName: 'SecretAttendeeLast',
+        attendeePhone: '9000000192',
+        bloodGroup: 'B-',
+        component: 'PRBC',
+        unitsNeeded: 2,
+        requiredDate: today,
+        urgency: 'URGENT',
+        hospitalName: 'KIMS Kondapur Ticker Wing',
+        areaLabel: 'Kondapur',
+        lat: 17.4638,
+        lng: 78.3592,
+        notes: 'Ticker 15km test',
+        consentGiven: true,
+      });
+    expect(nearRes.status).toBe(201);
+    const nearId = nearRes.body.request.id;
+
+    // 2. Request far outside 15 km (Bengaluru)
+    const farRes = await request(app)
+      .post('/api/v1/blood-requests')
+      .set('Authorization', `Bearer ${seeker.token}`)
+      .send({
+        patientFirstName: 'Far',
+        patientLastName: 'Patient',
+        attendeeFirstName: 'SecretAttendeeFirst',
+        attendeeLastName: 'SecretAttendeeLast',
+        attendeePhone: '9000000192',
+        bloodGroup: 'O+',
+        component: 'WB',
+        unitsNeeded: 1,
+        requiredDate: today,
+        urgency: 'NORMAL',
+        hospitalName: 'Whitefield Bengaluru Wing',
+        areaLabel: 'Whitefield',
+        lat: 12.9698,
+        lng: 77.75,
+        notes: 'Outside 15km',
+        consentGiven: true,
+      });
+    expect(farRes.status).toBe(201);
+    const farId = farRes.body.request.id;
+
+    // O+ donor queries 15 km feed -> sees B- near request, NOT Bengaluru far request, with zero duplicates or PII
+    const feedRes = await request(app)
+      .get('/api/v1/blood-requests/feed?radiusKm=15')
+      .set('Authorization', `Bearer ${donor.token}`);
+    expect(feedRes.status).toBe(200);
+    const feedIds = feedRes.body.feed.map((f: { id: string }) => f.id);
+    expect(new Set(feedIds).size).toBe(feedIds.length);
+    expect(feedIds).toContain(nearId);
+    expect(feedIds).not.toContain(farId);
+
+    const matchedNear = feedRes.body.feed.find((f: { id: string }) => f.id === nearId);
+    expect(matchedNear.bloodGroup).toBe('B-');
+    expect(matchedNear.canHelp).toBe(false);
+    expect(matchedNear.unitsLeft).toBe(2);
+    expect(matchedNear.distanceKm).toBeLessThanOrEqual(15);
+
+    const serializedFeed = JSON.stringify(feedRes.body);
+    expect(serializedFeed).not.toContain('SecretPatientFirst');
+    expect(serializedFeed).not.toContain('SecretAttendeeFirst');
+    expect(serializedFeed).not.toContain('9000000192');
+
+    // Public anonymous /ws receives feed:updated in real time when cancelled
+    const server = http.createServer(app);
+    const wss = attachWebSocketHub(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    const messages: Array<{ type: string; payload?: { id?: string; status?: string } }> = [];
+
+    await new Promise<void>((resolve) => {
+      ws.on('message', (data) => {
+        const parsed = JSON.parse(String(data)) as { type: string; payload?: { id?: string; status?: string } };
+        messages.push(parsed);
+        if (parsed.type === 'connected') resolve();
+      });
+    });
+    expect(messages[0]?.type).toBe('connected');
+
+    const receivedUpdate = new Promise<void>((resolve) => {
+      ws.on('message', (data) => {
+        const parsed = JSON.parse(String(data)) as { type: string; payload?: { id?: string; status?: string } };
+        if (parsed.type === 'feed:updated' && parsed.payload?.id === nearId) resolve();
+      });
+    });
+
+    const cancelRes = await request(app)
+      .post(`/api/v1/blood-requests/${nearId}/cancel`)
+      .set('Authorization', `Bearer ${seeker.token}`);
+    expect(cancelRes.status).toBe(200);
+    await receivedUpdate;
+
+    ws.close();
+    wss.close();
+    server.close();
+
+    const feedAfterCancel = await request(app)
+      .get('/api/v1/blood-requests/feed?radiusKm=15')
+      .set('Authorization', `Bearer ${donor.token}`);
+    expect(feedAfterCancel.body.feed.map((f: { id: string }) => f.id)).not.toContain(nearId);
+
+    await query('DELETE FROM blood_requests WHERE id IN ($1, $2)', [nearId, farId]);
+    await query('DELETE FROM users WHERE id = $1', [seeker.userId]);
+  });
+
+  it('supports targeted 1-donor blood requests from search with privacy isolation and consent rules', async () => {
+    const seeker = await loginWithDemoPhone('9000000094');
+    const targetDonor = await loginWithDemoPhone('9000000101'); // Ravi Teja (O+, Kondapur)
+    const bystanderDonor = await loginWithDemoPhone('9000000103'); // Kiran Kumar (B+, Ameerpet)
+
+    await query(
+      `UPDATE donor_profiles SET is_available = TRUE, last_donation_date = CURRENT_DATE - INTERVAL '180 days' WHERE user_id = $1`,
+      [targetDonor.userId],
+    );
+
+    const today = new Date().toISOString().slice(0, 10);
+    const directRes = await request(app)
+      .post('/api/v1/blood-requests')
+      .set('Authorization', `Bearer ${seeker.token}`)
+      .send({
+        targetDonorId: targetDonor.userId,
+        patientFirstName: 'DirectPatient',
+        patientLastName: 'Rao',
+        attendeeFirstName: 'Seeker',
+        attendeeLastName: 'One',
+        attendeePhone: '9000000094',
+        bloodGroup: 'O+',
+        component: 'PRBC',
+        unitsNeeded: 1,
+        requiredDate: today,
+        urgency: 'URGENT',
+        hospitalName: 'KIMS Kondapur Direct',
+        areaLabel: 'Kondapur',
+        notes: 'Targeted single-donor check',
+        consentGiven: true,
+      });
+    expect(directRes.status).toBe(201);
+    expect(directRes.body.alerted).toBe(1);
+    expect(directRes.body.centresAlerted).toBe(0);
+    expect(directRes.body.request.targetDonorId).toBe(targetDonor.userId);
+    const directReqId = directRes.body.request.id;
+
+    // Duplicate open direct request to the same donor is blocked
+    const dupRes = await request(app)
+      .post('/api/v1/blood-requests')
+      .set('Authorization', `Bearer ${seeker.token}`)
+      .send({
+        targetDonorId: targetDonor.userId,
+        patientFirstName: 'DirectPatient',
+        patientLastName: 'Rao',
+        attendeeFirstName: 'Seeker',
+        attendeeLastName: 'One',
+        attendeePhone: '9000000094',
+        bloodGroup: 'O+',
+        component: 'PRBC',
+        unitsNeeded: 1,
+        requiredDate: today,
+        urgency: 'URGENT',
+        hospitalName: 'KIMS Kondapur Direct',
+        areaLabel: 'Kondapur',
+        consentGiven: true,
+      });
+    expect(dupRes.status).toBe(409);
+
+    // Direct 1-on-1 request must stay isolated from public feed, public preview, and broadcast expand
+    const feedRes = await request(app).get('/api/v1/blood-requests/feed?radiusKm=25');
+    expect(feedRes.status).toBe(200);
+    expect(feedRes.body.feed.map((f: { id: string }) => f.id)).not.toContain(directReqId);
+
+    const publicRes = await request(app).get(`/api/v1/blood-requests/${directReqId}/public`);
+    expect(publicRes.status).toBe(404);
+
+    const expandRes = await request(app)
+      .post(`/api/v1/blood-requests/${directReqId}/expand`)
+      .set('Authorization', `Bearer ${seeker.token}`);
+    expect(expandRes.status).toBe(409);
+
+    // Bystander donor cannot see it in alerts or respond to it
+    const bystanderAlerts = await request(app)
+      .get('/api/v1/donor/alerts')
+      .set('Authorization', `Bearer ${bystanderDonor.token}`);
+    expect(bystanderAlerts.status).toBe(200);
+    expect(bystanderAlerts.body.alerts.map((a: { request: { id: string } }) => a.request.id)).not.toContain(
+      directReqId,
+    );
+
+    const bystanderRespond = await request(app)
+      .post(`/api/v1/blood-requests/${directReqId}/respond`)
+      .set('Authorization', `Bearer ${bystanderDonor.token}`)
+      .send({ action: 'PRIVATE' });
+    expect(bystanderRespond.status).toBe(403);
+
+    // Search endpoint reports pending direct status to the requester without leaking donor phone
+    const searchBefore = await request(app)
+      .get('/api/v1/search?area=Kondapur&bloodGroup=O%2B')
+      .set('Authorization', `Bearer ${seeker.token}`);
+    expect(searchBefore.status).toBe(200);
+    const targetedEntry = searchBefore.body.donors.find((d: { id: string }) => d.id === targetDonor.userId);
+    expect(targetedEntry).toBeDefined();
+    expect(targetedEntry.directRequestId).toBe(directReqId);
+    expect(targetedEntry.directRequestStatus).toBe('ALERTED');
+    expect(targetedEntry.unlockedPhone).toBeNull();
+
+    // Target donor sees alert tagged with targetDonorId, requester details stay hidden BEFORE accepting
+    const targetAlerts = await request(app)
+      .get('/api/v1/donor/alerts')
+      .set('Authorization', `Bearer ${targetDonor.token}`);
+    const matchAlert = targetAlerts.body.alerts.find((a: { request: { id: string } }) => a.request.id === directReqId);
+    expect(matchAlert).toBeDefined();
+    expect(matchAlert.request.targetDonorId).toBe(targetDonor.userId);
+    expect(matchAlert.requesterPhone).toBeNull();
+    expect(matchAlert.request.patientFirstName).toBe('');
+    expect(matchAlert.request.attendeePhone).toBe('');
+
+    const shareBlocked = await request(app)
+      .post(`/api/v1/blood-requests/${directReqId}/respond`)
+      .set('Authorization', `Bearer ${targetDonor.token}`)
+      .send({ action: 'SHARE', contactShareConsent: true });
+    expect(shareBlocked.status).toBe(403);
+
+    const privAccept = await request(app)
+      .post(`/api/v1/blood-requests/${directReqId}/respond`)
+      .set('Authorization', `Bearer ${targetDonor.token}`)
+      .send({ action: 'PRIVATE' });
+    expect(privAccept.status).toBe(200);
+    expect(privAccept.body.status).toBe('ACCEPTED_PRIVATE');
+    expect(privAccept.body.contactRequestId).toBeTruthy();
+
+    // Once donor accepts, /donor/alerts unlocks full requester & attendee contact details for that donor
+    const alertsAfterAccept = await request(app)
+      .get('/api/v1/donor/alerts')
+      .set('Authorization', `Bearer ${targetDonor.token}`);
+    const acceptedAlert = alertsAfterAccept.body.alerts.find(
+      (a: { request: { id: string } }) => a.request.id === directReqId,
+    );
+    expect(acceptedAlert).toBeDefined();
+    expect(acceptedAlert.requesterPhone).toBe('+919000000094');
+    expect(acceptedAlert.attendeeName).toBe('Seeker One');
+    expect(acceptedAlert.request.patientFirstName).toBe('DirectPatient');
+    expect(acceptedAlert.request.patientLastName).toBe('Rao');
+    expect(acceptedAlert.request.attendeePhone).toBe('+919000000094');
+
+    const searchAfter = await request(app)
+      .get('/api/v1/search?area=Kondapur&bloodGroup=O%2B')
+      .set('Authorization', `Bearer ${seeker.token}`);
+    const afterEntry = searchAfter.body.donors.find((d: { id: string }) => d.id === targetDonor.userId);
+    expect(afterEntry.directRequestStatus).toBe('ACCEPTED_PRIVATE');
+    expect(afterEntry.contactRequestId).toBe(privAccept.body.contactRequestId);
+    expect(afterEntry.unlockedPhone).toBeNull();
+
+    await query('DELETE FROM contact_requests WHERE blood_request_id = $1', [directReqId]);
+    await query('DELETE FROM blood_requests WHERE id = $1', [directReqId]);
+    await query('DELETE FROM users WHERE id = $1', [seeker.userId]);
   });
 });

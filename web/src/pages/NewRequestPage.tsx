@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Info } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
@@ -216,6 +216,11 @@ export function NewRequestPage() {
             {t('requestForm.criticalContactHint')}
           </small>
         </div>
+        <div className="hh-alert hh-alert-info" style={{ fontSize: '0.86rem' }}>
+          <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>{t('requestForm.requesterShareNotice')}</span>
+        </div>
+
         <label className="hh-check">
           <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
           <span>

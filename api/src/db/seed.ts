@@ -471,12 +471,195 @@ function daysAgoIso(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+interface DemoRequestSeed {
+  id: string;
+  bloodGroup: (typeof BLOOD_GROUPS)[number];
+  component: (typeof COMPONENTS)[number];
+  unitsNeeded: number;
+  urgency: 'NORMAL' | 'URGENT' | 'CRITICAL';
+  isSos: boolean;
+  hospitalName: string;
+  areaLabel: string;
+  lat: number;
+  lng: number;
+  patientFirst: string;
+  patientLast: string;
+  notes: string;
+}
+
+const DEMO_BLOOD_REQUESTS: DemoRequestSeed[] = [
+  {
+    id: '33333333-3333-4333-8333-333333330101',
+    bloodGroup: 'O+',
+    component: 'PRBC',
+    unitsNeeded: 2,
+    urgency: 'CRITICAL',
+    isSos: false,
+    hospitalName: 'KIMS Kondapur',
+    areaLabel: 'Kondapur',
+    lat: 17.4625,
+    lng: 78.3575,
+    patientFirst: 'Suresh',
+    patientLast: 'Rao',
+    notes: 'Emergency surgery requirement in ICU ward',
+  },
+  {
+    id: '33333333-3333-4333-8333-333333330102',
+    bloodGroup: 'AB-',
+    component: 'PRBC',
+    unitsNeeded: 1,
+    urgency: 'URGENT',
+    isSos: false,
+    hospitalName: 'Medicover Hospital',
+    areaLabel: 'Madhapur',
+    lat: 17.4467,
+    lng: 78.3821,
+    patientFirst: 'Lakshmi',
+    patientLast: 'Devi',
+    notes: 'Scheduled orthopedic support unit',
+  },
+  {
+    id: '33333333-3333-4333-8333-333333330103',
+    bloodGroup: 'O-',
+    component: 'WB',
+    unitsNeeded: 2,
+    urgency: 'CRITICAL',
+    isSos: true,
+    hospitalName: 'Apollo Hospitals',
+    areaLabel: 'Jubilee Hills',
+    lat: 17.4152,
+    lng: 78.4126,
+    patientFirst: 'Rohan',
+    patientLast: 'Kulkarni',
+    notes: 'Urgent trauma care requirement',
+  },
+  {
+    id: '33333333-3333-4333-8333-333333330104',
+    bloodGroup: 'B+',
+    component: 'PLATELETS',
+    unitsNeeded: 2,
+    urgency: 'URGENT',
+    isSos: false,
+    hospitalName: 'Continental Hospitals',
+    areaLabel: 'Gachibowli',
+    lat: 17.4176,
+    lng: 78.3396,
+    patientFirst: 'Ananya',
+    patientLast: 'Reddy',
+    notes: 'Single donor / random donor platelet support',
+  },
+  {
+    id: '33333333-3333-4333-8333-333333330105',
+    bloodGroup: 'A+',
+    component: 'FFP',
+    unitsNeeded: 3,
+    urgency: 'NORMAL',
+    isSos: false,
+    hospitalName: 'NIMS Specialty Block',
+    areaLabel: 'Ameerpet',
+    lat: 17.4375,
+    lng: 78.4482,
+    patientFirst: 'Karthik',
+    patientLast: 'Nair',
+    notes: 'Planned inpatient transfusion',
+  },
+  {
+    id: '33333333-3333-4333-8333-333333330106',
+    bloodGroup: 'O+',
+    component: 'PRBC',
+    unitsNeeded: 2,
+    urgency: 'URGENT',
+    isSos: false,
+    hospitalName: 'Chinmaya Mission Hospital',
+    areaLabel: 'Indiranagar',
+    lat: 12.9784,
+    lng: 77.6408,
+    patientFirst: 'Meera',
+    patientLast: 'Iyer',
+    notes: 'Scheduled pediatric ward unit',
+  },
+  {
+    id: '33333333-3333-4333-8333-333333330107',
+    bloodGroup: 'A-',
+    component: 'PRBC',
+    unitsNeeded: 1,
+    urgency: 'CRITICAL',
+    isSos: false,
+    hospitalName: 'AIIMS Trauma Centre',
+    areaLabel: 'Ansari Nagar',
+    lat: 28.5672,
+    lng: 77.21,
+    patientFirst: 'Vikram',
+    patientLast: 'Singh',
+    notes: 'Emergency trauma blood bank support',
+  },
+];
+
+async function ensureDemoBloodRequests(
+  db: Pick<ReturnType<typeof getPool>, 'query'>,
+  fallbackSeekerId = '00000000-0000-4000-8000-000000000004',
+): Promise<void> {
+  const seekerRes = await db.query<{ id: string }>(
+    `SELECT id FROM users WHERE phone = '+919000000004' LIMIT 1`,
+  );
+  const seekerId = seekerRes.rows[0]?.id ?? fallbackSeekerId;
+
+  for (const r of DEMO_BLOOD_REQUESTS) {
+    await db.query(
+      `INSERT INTO blood_requests (
+        id, requester_id, patient_name, patient_first_name, patient_last_name,
+        attendee_first_name, attendee_last_name, attendee_phone, required_date,
+        blood_group, component, units_needed, urgency, is_sos,
+        hospital_name, area_label, lat, lng, notes, status, wave, is_verified,
+        expires_at
+      ) VALUES (
+        $1, $2, $3, $4, $5,
+        'Arjun', 'Verma', '+919000000004', CURRENT_DATE,
+        $6, $7, $8, $9, $10,
+        $11, $12, $13, $14, $15, 'OPEN', 0, TRUE,
+        NOW() + INTERVAL '72 hours'
+      )
+      ON CONFLICT (id) DO NOTHING`,
+      [
+        r.id,
+        seekerId,
+        `${r.patientFirst} ${r.patientLast}`,
+        r.patientFirst,
+        r.patientLast,
+        r.bloodGroup,
+        r.component,
+        r.unitsNeeded,
+        r.urgency,
+        r.isSos,
+        r.hospitalName,
+        r.areaLabel,
+        r.lat,
+        r.lng,
+        r.notes,
+      ],
+    );
+
+    // Refresh expired demo ticker items on restart while keeping manually FULFILLED/CANCELLED requests closed
+    await db.query(
+      `UPDATE blood_requests
+       SET status = 'OPEN',
+           closed_at = NULL,
+           required_date = CURRENT_DATE,
+           expires_at = NOW() + INTERVAL '72 hours',
+           updated_at = NOW()
+       WHERE id = $1 AND status = 'EXPIRED'`,
+      [r.id],
+    );
+  }
+}
+
 export async function seedDatabase(): Promise<void> {
   const pool = getPool();
 
   // Check if demo already seeded (idempotent guard)
   const existingOrgs = await pool.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM organizations');
   if (Number(existingOrgs.rows[0]?.count ?? 0) > 0) {
+    await ensureDemoBloodRequests(pool);
     console.log('[seed] dataset already populated, skipping.');
     return;
   }
@@ -671,25 +854,10 @@ export async function seedDatabase(): Promise<void> {
       }
     }
 
-    // 5. One initial open broadcast blood request near Kondapur alerting eligible donors
-    const demoBloodRequestId = '33333333-3333-4333-8333-333333330101';
+    // 5. Realistic active demo blood requests across blood groups and hubs
+    await ensureDemoBloodRequests(client, seekerId);
+    const demoBloodRequestId = DEMO_BLOOD_REQUESTS[0].id;
     const demoResponseId = '33333333-3333-4333-8333-333333330201';
-    await client.query(
-      `INSERT INTO blood_requests (
-        id, requester_id, patient_name, patient_first_name, patient_last_name,
-        attendee_first_name, attendee_last_name, attendee_phone, required_date,
-        blood_group, component, units_needed, urgency, is_sos,
-        hospital_name, area_label, lat, lng, notes, status, wave, is_verified
-      ) VALUES (
-        $1, $2, 'Suresh Rao', 'Suresh', 'Rao',
-        'Arjun', 'Verma', '+919000000004', CURRENT_DATE,
-        'O+', 'PRBC', 2, 'CRITICAL', FALSE,
-        'KIMS Kondapur', 'Kondapur', 17.4625, 78.3575,
-        'Emergency surgery requirement in ICU ward', 'OPEN', 0, TRUE
-      )
-      ON CONFLICT (id) DO NOTHING`,
-      [demoBloodRequestId, seekerId],
-    );
 
     await client.query(
       `INSERT INTO blood_request_responses (

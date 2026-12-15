@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  Tent,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -27,6 +28,8 @@ import {
   isSeekerUser,
   isSuperAdminUser,
 } from '../utils/roles';
+import { AnnouncementTicker } from './AnnouncementTicker';
+import { DonateMenu } from './DonateMenu';
 import { NotificationDrawer } from './NotificationDrawer';
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -61,13 +64,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <div className="hh-ticker" role="note">
-        <span className="hh-ticker-label">{t('app.cautionLabel')}</span>
-        <div className="hh-ticker-track">
-          <span>{t('app.cautionTicker')} &nbsp;•&nbsp;</span>
-          <span aria-hidden="true">{t('app.cautionTicker')} &nbsp;•&nbsp;</span>
-        </div>
-      </div>
+      <AnnouncementTicker />
 
       <header className="hh-header">
         <div className="hh-container hh-header-inner">
@@ -85,11 +82,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <NavLink to="/search" className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
               <Search size={16} /> {t('nav.search')}
             </NavLink>
-            {showDonorNav && (
-              <NavLink to="/donor" className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
-                <HeartHandshake size={16} /> {t('nav.donor')}
-              </NavLink>
-            )}
+            <DonateMenu variant="nav" />
             {showSeekerNav && (
               <NavLink to="/requests" className={({ isActive }) => `hh-nav-link ${isActive ? 'active' : ''}`}>
                 <ClipboardCheck size={16} /> {t('nav.requests')}
@@ -287,9 +280,18 @@ export function Layout({ children }: { children: ReactNode }) {
               <NavLink to="/search" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
                 <Search size={18} /> {t('nav.search')}
               </NavLink>
+              <div className="hh-mobile-nav-group">{t('nav.donate')}</div>
               {showDonorNav && (
                 <NavLink to="/donor" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
                   <HeartHandshake size={18} /> {t('nav.donor')}
+                </NavLink>
+              )}
+              <NavLink to="/camps" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
+                <Tent size={18} /> {t('nav.camps')}
+              </NavLink>
+              {showDonorNav && (
+                <NavLink to="/register-donor" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
+                  <HeartHandshake size={18} /> {t('nav.becomeDonor')}
                 </NavLink>
               )}
               {showSeekerNav && (
@@ -300,11 +302,6 @@ export function Layout({ children }: { children: ReactNode }) {
               {showSeekerNav && (
                 <NavLink to="/request/new" className="hh-btn hh-btn-primary" style={{ justifyContent: 'flex-start' }}>
                   <Plus size={18} /> {t('nav.requestBlood')}
-                </NavLink>
-              )}
-              {showDonorNav && (
-                <NavLink to="/register-donor" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
-                  <HeartHandshake size={18} /> {t('nav.becomeDonor')}
                 </NavLink>
               )}
               {isOrgAdmin && (

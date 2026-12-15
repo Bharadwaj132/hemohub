@@ -9,6 +9,7 @@ import {
   type BloodGroup,
 } from '../services/compatibility';
 import { computeStarTier, evaluateDonorEligibility, restDaysFor } from '../services/cooldown';
+import { listUnifiedCamps } from '../services/eraktkoshCamps';
 import {
   haversineKm,
   resolveAreaQuery,
@@ -46,43 +47,17 @@ searchRouter.get('/locations/reverse', async (req, res, next) => {
   }
 });
 
-searchRouter.get('/camps', async (_req, res, next) => {
+searchRouter.get('/camps', async (req, res, next) => {
   try {
-    const result = await query<{
-      id: string;
-      organization_id: string;
-      organization_name: string;
-      organization_phone: string;
-      title: string;
-      locality: string;
-      city: string;
-      address: string;
-      lat: number;
-      lng: number;
-      starts_at: string;
-      ends_at: string;
-      description: string;
-    }>(
-      `SELECT
-         c.id,
-         c.organization_id,
-         o.name AS organization_name,
-         o.public_phone AS organization_phone,
-         c.title,
-         c.locality,
-         c.city,
-         c.address,
-         c.lat,
-         c.lng,
-         c.starts_at,
-         c.ends_at,
-         c.description
-       FROM blood_camps c
-       JOIN organizations o ON o.id = c.organization_id
-       WHERE o.is_active = TRUE AND c.ends_at >= NOW() - INTERVAL '1 day'
-       ORDER BY c.starts_at ASC`,
-    );
-    res.json({ camps: result.rows });
+    const state = req.query.state ? String(req.query.state).trim() : undefined;
+    const district = req.query.district ? String(req.query.district).trim() : undefined;
+    const q = req.query.q ? String(req.query.q).trim() : undefined;
+    const source = req.query.source ? String(req.query.source).trim() : undefined;
+    const lat = req.query.lat !== undefined && String(req.query.lat).trim() !== '' ? Number(req.query.lat) : undefined;
+    const lng = req.query.lng !== undefined && String(req.query.lng).trim() !== '' ? Number(req.query.lng) : undefined;
+
+    const payload = await listUnifiedCamps({ state, district, q, source, lat, lng });
+    res.json(payload);
   } catch (err) {
     next(err);
   }
@@ -275,14 +250,53 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
       [compatibleGroups],
     );
 
-    const donors = donorRows.rows
+    const filteredDonorRows = donorRows.rows
       .filter((d) => d.user_id !== req.user?.id)
-      .filter((d) => evaluateDonorEligibility(d.last_donation_date, new Date(), restDaysFor(d.sex)).isEligible)
+      .filter((d) => evaluateDonorEligibility(d.last_donation_date, new Date(), restDaysFor(d.sex)).isEligible);
+
+    const directStatusByDonor = new Map<
+      string,
+      { requestId: string; status: string; contactRequestId: string | null }
+    >();
+    if (req.user && filteredDonorRows.length > 0) {
+      const donorIds = filteredDonorRows.map((d) => d.user_id);
+      const directRows = await query<{
+        target_donor_id: string;
+        request_id: string;
+        response_status: string;
+        contact_request_id: string | null;
+      }>(
+        `SELECT DISTINCT ON (br.target_donor_id)
+                br.target_donor_id,
+                br.id AS request_id,
+                brr.status AS response_status,
+                brr.contact_request_id
+         FROM blood_requests br
+         JOIN blood_request_responses brr ON brr.request_id = br.id AND brr.donor_id = br.target_donor_id
+         WHERE br.requester_id = $1
+           AND br.target_donor_id = ANY($2::uuid[])
+           AND br.status = 'OPEN'
+           AND br.expires_at > NOW()
+         ORDER BY br.target_donor_id, br.created_at DESC`,
+        [req.user.id, donorIds],
+      );
+      for (const row of directRows.rows) {
+        const isAccepted = row.response_status === 'ACCEPTED_SHARE' || row.response_status === 'ACCEPTED_PRIVATE';
+        directStatusByDonor.set(row.target_donor_id, {
+          requestId: row.request_id,
+          status: row.response_status,
+          contactRequestId: isAccepted ? row.contact_request_id : null,
+        });
+      }
+    }
+
+    const donors = filteredDonorRows
       .map((d) => {
         const distanceKm = haversineKm(origin.lat, origin.lng, d.lat, d.lng);
         const tier = computeStarTier(d.donation_count);
+        const direct = directStatusByDonor.get(d.user_id);
 
-        // PRIVACY ENFORCEMENT: Single-donor requests are disabled; contact stays protected in search.
+        // PRIVACY ENFORCEMENT: Contact stays protected in search; only approved requests coordinate via Donor Hub/chat.
         return {
           id: d.user_id,
           alias: maskDonorAlias(d.user_id, d.full_name),
@@ -298,7 +312,9 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
           starsCount: d.stars_count,
           tier: tier.tier,
           contactStatus: 'PROTECTED' as const,
-          contactRequestId: null,
+          contactRequestId: direct?.contactRequestId ?? null,
+          directRequestId: direct?.requestId ?? null,
+          directRequestStatus: direct?.status ?? null,
           unlockedPhone: null,
           unlockedName: null,
         };

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../api/client';
 import type { ResolvedLocation } from '../api/types';
+import { saveViewerCoords } from '../utils/viewerLocation';
 
 export interface GpsUseResult {
   lat: number;
@@ -65,6 +66,7 @@ export function AreaSearchInput({
           setOpen(false);
         }
         const label = location?.label ?? `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+        saveViewerCoords(lat, lng);
         onUseGps?.({ lat, lng, label, location });
       },
       () => {
@@ -117,6 +119,7 @@ export function AreaSearchInput({
                   type="button"
                   onMouseDown={(e) => {
                     e.preventDefault();
+                    saveViewerCoords(loc.lat, loc.lng);
                     onSelectLocation(loc);
                     setOpen(false);
                   }}

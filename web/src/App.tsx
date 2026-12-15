@@ -5,6 +5,7 @@ import { Layout } from './components/Layout';
 import { AuthProvider } from './context/AuthContext';
 import { PwaProvider } from './context/PwaContext';
 import { ConsentLinkPage } from './pages/ConsentLinkPage';
+import { CampsPage } from './pages/CampsPage';
 import { DonorDashboardPage } from './pages/DonorDashboardPage';
 import { LandingPage } from './pages/LandingPage';
 import { LegalPage } from './pages/LegalPage';
@@ -26,6 +27,7 @@ export function AppRoutes() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/search" element={<SearchPage />} />
+        <Route path="/camps" element={<CampsPage />} />
         <Route path="/donor" element={<DonorDashboardPage />} />
         <Route path="/requests" element={<RequestsPage />} />
         <Route path="/requests/:id" element={<RequestTrackerPage />} />

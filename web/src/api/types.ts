@@ -87,6 +87,8 @@ export interface DonorSearchResult {
   contactRequestId: string | null;
   unlockedPhone: string | null;
   unlockedName: string | null;
+  directRequestId?: string | null;
+  directRequestStatus?: DonorResponseStatus | null;
 }
 
 export interface SearchResponse {
@@ -198,18 +200,43 @@ export interface NotificationItem {
 
 export interface BloodCamp {
   id: string;
-  organization_id: string;
+  organization_id: string | null;
   organization_name: string;
   organization_phone: string;
   title: string;
   locality: string;
   city: string;
+  district?: string;
+  state?: string;
   address: string;
   lat: number;
   lng: number;
   starts_at: string;
   ends_at: string;
+  time_window?: string;
+  conducted_by?: string;
+  organized_by?: string;
+  contact_phone?: string;
+  camp_type?: string;
+  source?: 'eraktkosh_mock' | 'hemohub_org';
+  is_verified_org?: boolean;
+  distance_km?: number | null;
+  google_maps_url?: string;
+  directions_url?: string;
   description: string;
+}
+
+export interface CampsResponse {
+  camps: BloodCamp[];
+  states?: string[];
+  districts?: string[];
+  syncMeta?: {
+    source: string;
+    label: string;
+    lastSyncedAt: string;
+    mockCount: number;
+    orgCount: number;
+  };
 }
 
 // ---------- Broadcast blood requests ----------
@@ -246,6 +273,7 @@ export interface BloodRequest {
   lastWaveAt: string;
   isVerified: boolean;
   recurringRegistrationId?: string | null;
+  targetDonorId?: string | null;
   flagged: boolean;
   flagReasons: string[];
   expiresAt: string;
@@ -299,6 +327,7 @@ export interface FeedItem {
   component: BloodComponent;
   unitsNeeded: number;
   unitsFulfilled: number;
+  unitsLeft?: number;
   urgency: RequestUrgency;
   isSos: boolean;
   isEmergency?: boolean;
@@ -320,6 +349,8 @@ export interface DonorAlert {
   contactRequestId: string | null;
   alertedAt: string;
   requesterName: string;
+  requesterPhone?: string | null;
+  attendeeName?: string | null;
   request: BloodRequest;
 }
 

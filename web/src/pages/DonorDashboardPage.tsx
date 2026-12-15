@@ -1,17 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Award,
   CheckCircle2,
   Clock,
-  Heart,
   HeartHandshake,
-  QrCode,
   ShieldCheck,
-  Star,
   ToggleLeft,
   ToggleRight,
 } from 'lucide-react';
-import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -26,18 +21,11 @@ import { AreaSearchInput } from '../components/AreaSearchInput';
 import { ChatDrawer } from '../components/ChatDrawer';
 import { DonorAlerts } from '../components/DonorAlerts';
 import { useAuth } from '../context/useAuth';
-import {
-  getDateLocale,
-  translateApiError,
-  translateComponent,
-  translateStatus,
-  translateTier,
-} from '../i18n/format';
+import { translateApiError } from '../i18n/format';
 import { getDefaultDashboardForUser, isDonorUser } from '../utils/roles';
 
 export function DonorDashboardPage() {
-  const { t, i18n } = useTranslation();
-  const locale = getDateLocale(i18n.language);
+  const { t } = useTranslation();
   const { user, refreshUser } = useAuth();
   const queryClient = useQueryClient();
 
@@ -46,29 +34,6 @@ export function DonorDashboardPage() {
   const profileQuery = useQuery({
     queryKey: ['donor', 'profile'],
     queryFn: () => apiFetch<{ profile: DonorProfile | null }>('/donor/profile'),
-    enabled: hasDonorAccess,
-  });
-
-  const historyQuery = useQuery({
-    queryKey: ['donor', 'history'],
-    queryFn: () =>
-      apiFetch<{
-        donationCount: number;
-        starsCount: number;
-        tier: string;
-        livesImpacted: number;
-        eligibility: DonorProfile['eligibility'];
-        records: Array<{
-          id: string;
-          organization_name: string | null;
-          blood_group: string;
-          component: string;
-          units: number;
-          donatedAt: string;
-          verified: boolean;
-          notes: string;
-        }>;
-      }>('/donor/history'),
     enabled: hasDonorAccess,
   });
 
@@ -83,14 +48,6 @@ export function DonorDashboardPage() {
   const [supportsRecurring, setSupportsRecurring] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
-
-  const [qrPass, setQrPass] = useState<{
-    token: string;
-    shortCode: string;
-    expiresAt: string;
-    dataUrl: string;
-  } | null>(null);
-  const [passError, setPassError] = useState<string | null>(null);
   const [activeChat, setActiveChat] = useState<{ id: string; title: string } | null>(null);
 
   useEffect(() => {
@@ -151,23 +108,6 @@ export function DonorDashboardPage() {
     },
   });
 
-  const createQrPass = async (contactRequestId?: string) => {
-    setPassError(null);
-    try {
-      const res = await apiFetch<{ token: string; shortCode: string; expiresAt: string }>(
-        '/donor/pass',
-        { method: 'POST', body: JSON.stringify(contactRequestId ? { contactRequestId } : {}) },
-      );
-      const dataUrl = await QRCode.toDataURL(res.token, { width: 220, margin: 2 });
-      setQrPass({ ...res, dataUrl });
-      if (contactRequestId) {
-        document.getElementById('qr-pass')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    } catch (err) {
-      setPassError(translateApiError(err, t, 'errors.createPass'));
-    }
-  };
-
   if (!user) {
     return (
       <div className="hh-card hh-stack" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
@@ -205,8 +145,7 @@ export function DonorDashboardPage() {
   }
 
   const profile = profileQuery.data?.profile;
-  const eligibility = profile?.eligibility ?? historyQuery.data?.eligibility;
-  const history = historyQuery.data;
+  const eligibility = profile?.eligibility;
   const birthYearNum = Number(birthYear);
   const birthYearInvalid =
     birthYear !== '' &&
@@ -266,87 +205,11 @@ export function DonorDashboardPage() {
         </div>
       )}
 
-      <div className="hh-stats-grid">
-        <div className="hh-card-tinted">
-          <div className="hh-row" style={{ marginBottom: 4 }}>
-            <Award size={18} color="var(--hh-primary)" />
-            <span className="hh-muted" style={{ fontSize: '0.86rem' }}>
-              {t('donor.totalDonations')}
-            </span>
-          </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 700 }}>{history?.donationCount ?? 0}</div>
-        </div>
-
-        <div className="hh-card-tinted">
-          <div className="hh-row" style={{ marginBottom: 4 }}>
-            <Heart size={18} color="var(--hh-primary)" />
-            <span className="hh-muted" style={{ fontSize: '0.86rem' }}>
-              {t('donor.livesImpacted')}
-            </span>
-          </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 700 }}>{history?.livesImpacted ?? 0}</div>
-        </div>
-
-        <div className="hh-card-tinted">
-          <div className="hh-row" style={{ marginBottom: 4 }}>
-            <Star size={18} color="#B45309" />
-            <span className="hh-muted" style={{ fontSize: '0.86rem' }}>
-              {t('donor.starsEarned')}
-            </span>
-          </div>
-          <div className="hh-row" style={{ alignItems: 'baseline' }}>
-            <span style={{ fontSize: '1.8rem', fontWeight: 700 }}>{history?.starsCount ?? 0}</span>
-            <span className="hh-badge hh-badge-warning">
-              {translateTier(history?.tier ?? 'NEW_DONOR', t)}
-            </span>
-          </div>
-        </div>
-      </div>
-
       {profile && (
         <DonorAlerts
-          onShowPass={(id) => void createQrPass(id)}
           onChat={(id, title) => setActiveChat({ id, title })}
         />
       )}
-
-      <section className="hh-card hh-stack" id="qr-pass">
-        <div className="hh-between">
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('donor.qrPassTitle')}</h2>
-          <button
-            type="button"
-            className="hh-btn hh-btn-sm hh-btn-primary"
-            onClick={() => void createQrPass()}
-          >
-            <QrCode size={15} /> {t('donor.generatePass')}
-          </button>
-        </div>
-        <p className="hh-muted" style={{ margin: 0, fontSize: '0.88rem' }}>
-          {t('donor.qrDescription')}
-        </p>
-
-        {passError && <div className="hh-alert hh-alert-danger">{passError}</div>}
-
-        {qrPass && (
-          <div className="hh-card-tinted hh-stack" style={{ alignItems: 'center', textAlign: 'center' }}>
-            <img
-              src={qrPass.dataUrl}
-              alt={t('donor.qrAlt')}
-              style={{ width: 'min(180px, 100%)', height: 'auto', aspectRatio: '1 / 1', borderRadius: 10, background: '#fff', padding: 6 }}
-            />
-            <div>
-              <div className="hh-muted" style={{ fontSize: '0.82rem' }}>
-                {t('donor.staffCodeLabel')}
-              </div>
-              <strong style={{ fontSize: '1.5rem', letterSpacing: 4 }}>{qrPass.shortCode}</strong>
-            </div>
-            <div className="hh-muted" style={{ fontSize: '0.78rem' }}>
-              {t('donor.tokenLabel')} <code>{qrPass.token}</code> ·{' '}
-              {t('donor.validUntil', { time: new Date(qrPass.expiresAt).toLocaleTimeString(locale) })}
-            </div>
-          </div>
-        )}
-      </section>
 
       <section className="hh-card hh-stack">
         <div className="hh-row">
@@ -478,46 +341,6 @@ export function DonorDashboardPage() {
             </button>
           </div>
         </form>
-      </section>
-
-      <section className="hh-card hh-stack">
-        <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('donor.historyTitle')}</h2>
-        {(history?.records?.length ?? 0) === 0 ? (
-          <p className="hh-muted" style={{ margin: 0 }}>
-            {t('donor.noHistory')}
-          </p>
-        ) : (
-          <div className="hh-table-wrap">
-            <table className="hh-table">
-              <thead>
-                <tr>
-                  <th>{t('donor.colDate')}</th>
-                  <th>{t('donor.colBloodGroup')}</th>
-                  <th>{t('donor.colCentre')}</th>
-                  <th>{t('donor.colStatus')}</th>
-                  <th>{t('donor.colNotes')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {history!.records.map((rec) => (
-                  <tr key={rec.id}>
-                    <td>{rec.donatedAt}</td>
-                    <td>
-                      <strong>{rec.blood_group}</strong> ({translateComponent(rec.component, t)})
-                    </td>
-                    <td>{rec.organization_name ?? t('donor.selfCommunity')}</td>
-                    <td>
-                      <span className={`hh-badge ${rec.verified ? 'hh-badge-success' : 'hh-badge-neutral'}`}>
-                        {rec.verified ? t('common.verified') : translateStatus('RECORDED', t)}
-                      </span>
-                    </td>
-                    <td className="hh-muted">{rec.notes}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </section>
 
       <ChatDrawer

@@ -2,15 +2,18 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Bell,
   Building2,
-  Calendar,
   CalendarClock,
   ChevronDown,
   ClipboardList,
+  Clock,
   Download,
   HandHeart,
   HeartHandshake,
   Lock,
+  MapPin,
   MapPinned,
+  Navigation,
+  Phone,
   Radio,
   Search,
   ShieldCheck,
@@ -20,7 +23,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
-import { type BloodCamp, type FeedItem } from '../api/types';
+import { type BloodCamp, type CampsResponse, type FeedItem } from '../api/types';
+import { DonateMenu } from '../components/DonateMenu';
 import { FeedCard } from '../components/FeedCard';
 import { HeroSlider } from '../components/HeroSlider';
 import {
@@ -117,7 +121,7 @@ function Marketing() {
         </div>
         <p>{t('landing.subtitle')}</p>
         <div className="hh-row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: 10 }}>
-          <Link to="/register-donor" className="hh-btn hh-btn-dark hh-btn-caps">{t('landing.missionRegisterBtn')}</Link>
+          <DonateMenu variant="button" />
           <Link to="/request/new" className="hh-btn hh-btn-primary hh-btn-caps">{t('landing.missionFindBtn')}</Link>
           <Link to="/search" className="hh-btn hh-btn-soft hh-btn-caps">{t('nav.search')}</Link>
         </div>
@@ -285,29 +289,70 @@ function Camps() {
   const locale = getDateLocale(i18n.language);
   const campsQuery = useQuery({
     queryKey: ['camps'],
-    queryFn: () => apiFetch<{ camps: BloodCamp[] }>('/camps'),
+    queryFn: () => apiFetch<CampsResponse>('/camps'),
   });
-  if ((campsQuery.data?.camps?.length ?? 0) === 0) return null;
+  const camps: BloodCamp[] = campsQuery.data?.camps ?? [];
+  if (camps.length === 0) return null;
   return (
     <section id="camps" className="hh-stack" style={{ gap: 14, scrollMarginTop: 110 }}>
-      <div className="hh-section-head">
-        <h2>{t('landing.campsTitle')}</h2>
+      <div className="hh-between" style={{ gap: 10, flexWrap: 'wrap' }}>
+        <div>
+          <h2 style={{ margin: 0 }}>{t('landing.campsTitle')}</h2>
+          <p className="hh-muted" style={{ margin: '4px 0 0', fontSize: '0.88rem' }}>
+            {t('landing.campsSubtitle')}
+          </p>
+        </div>
+        <Link to="/camps" className="hh-btn hh-btn-sm hh-btn-secondary">
+          <Tent size={15} /> {t('landing.viewAllCamps')}
+        </Link>
       </div>
       <div className="hh-grid-3">
-        {campsQuery.data!.camps.map((camp) => {
+        {camps.slice(0, 6).map((camp) => {
           const d = new Date(camp.starts_at);
+          const phone = camp.contact_phone || camp.organization_phone;
+          const mapsUrl =
+            camp.directions_url ||
+            camp.google_maps_url ||
+            `https://www.google.com/maps/dir/?api=1&destination=${camp.lat},${camp.lng}`;
           return (
-            <div key={camp.id} className="hh-card hh-card-hover" style={{ display: 'flex', gap: 14 }}>
-              <div className="hh-date-badge">
-                <div>{d.toLocaleDateString(locale, { month: 'short' }).toUpperCase()}</div>
-                <strong>{d.getDate()}</strong>
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <strong style={{ display: 'block', fontWeight: 600 }}>{camp.title}</strong>
-                <div className="hh-muted" style={{ fontSize: '0.82rem', margin: '2px 0 6px' }}>{camp.organization_name}</div>
-                <div className="hh-row hh-muted" style={{ fontSize: '0.8rem', gap: 6 }}>
-                  <Calendar size={14} /> {camp.locality}, {camp.city}
+            <div key={camp.id} className="hh-card hh-card-hover hh-stack" style={{ gap: 10 }}>
+              <div style={{ display: 'flex', gap: 14 }}>
+                <div className="hh-date-badge">
+                  <div>{d.toLocaleDateString(locale, { month: 'short' }).toUpperCase()}</div>
+                  <strong>{d.getDate()}</strong>
                 </div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong style={{ display: 'block', fontWeight: 600 }}>{camp.title}</strong>
+                  <div className="hh-muted" style={{ fontSize: '0.82rem', margin: '2px 0 6px' }}>
+                    {camp.conducted_by || camp.organization_name}
+                  </div>
+                  {camp.organized_by && camp.organized_by !== camp.conducted_by && (
+                    <div className="hh-muted" style={{ fontSize: '0.78rem', marginBottom: 4 }}>
+                      {t('camps.organizedByLabel')} {camp.organized_by}
+                    </div>
+                  )}
+                  <div className="hh-row hh-muted" style={{ fontSize: '0.8rem', gap: 8, flexWrap: 'wrap' }}>
+                    <span>
+                      <MapPin size={13} /> {camp.locality}, {camp.district || camp.city}
+                      {camp.state ? `, ${camp.state}` : ''}
+                    </span>
+                    {camp.time_window && (
+                      <span>
+                        <Clock size={13} /> {camp.time_window}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="hh-row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
+                <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="hh-btn hh-btn-sm hh-btn-secondary">
+                  <Navigation size={13} /> {t('camps.directionsBtn')}
+                </a>
+                {phone && (
+                  <a href={`tel:${phone}`} className="hh-btn hh-btn-sm hh-btn-secondary">
+                    <Phone size={13} /> {t('camps.callOrganizerBtn')}
+                  </a>
+                )}
               </div>
             </div>
           );
@@ -347,6 +392,13 @@ function AppHome() {
         </div>
       </div>
 
+      <div className="hh-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+        <DonateMenu variant="button" />
+        <Link to="/camps" className="hh-btn hh-btn-secondary">
+          <Tent size={16} /> {t('nav.camps')}
+        </Link>
+      </div>
+
       <div className="hh-app-tiles">
         <Link to="/request/new" className="hh-app-tile">
           <ClipboardList size={26} strokeWidth={1.6} />
@@ -364,7 +416,7 @@ function AppHome() {
         <Link to="/search"><Search size={20} strokeWidth={1.6} /> {t('landing.appHome.donorsNear')}</Link>
         <Link to="/requests"><ClipboardList size={20} strokeWidth={1.6} /> {t('landing.appHome.myRequests')}</Link>
         <Link to={isOrgAdmin ? '/org' : '/search'}><Building2 size={20} strokeWidth={1.6} /> {t('landing.appHome.bloodBanks')}</Link>
-        <a href="#camps"><Tent size={20} strokeWidth={1.6} /> {t('landing.appHome.camps')}</a>
+        <Link to="/camps"><Tent size={20} strokeWidth={1.6} /> {t('landing.appHome.camps')}</Link>
       </div>
 
       <div className="hh-alert hh-alert-info hh-between">

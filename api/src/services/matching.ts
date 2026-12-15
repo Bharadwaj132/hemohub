@@ -3,6 +3,7 @@ import { getCompatibleGroups, type BloodComponent, type BloodGroup } from './com
 import { evaluateDonorEligibility, isAgeEligible, restDaysFor } from './cooldown';
 import { haversineKm } from './geo';
 import { dispatchNotification } from './notifications';
+import { broadcastPublicEvent } from '../ws/hub';
 
 /** Alert radius per wave: nearest donors first, widening only if needed. */
 export const WAVE_RADII_KM = [3, 5, 10, 20, 40] as const;
@@ -43,6 +44,7 @@ export interface BloodRequestRow {
   attendee_phone: string;
   required_date: string | null;
   recurring_registration_id: string | null;
+  target_donor_id: string | null;
   expires_at: string;
   created_at: string;
   updated_at: string;
@@ -63,12 +65,18 @@ export function isEmergencyRequest(
  * Requests widen 3 → 5 → 10 → 20 → 40 km (the requester's mobile is OTP-verified).
  * Requests flagged for money or phone numbers stay with the nearest donors until a blood centre verifies them.
  */
-export function maxAllowedWave(r: Pick<BloodRequestRow, 'is_verified' | 'is_sos' | 'flagged'>): number {
+export function maxAllowedWave(
+  r: Pick<BloodRequestRow, 'is_verified' | 'is_sos' | 'flagged' | 'target_donor_id'>,
+): number {
+  if (r.target_donor_id) return 0;
   if (r.is_verified) return MAX_WAVE;
   return r.flagged ? 0 : MAX_WAVE;
 }
 
-export function canExpand(r: Pick<BloodRequestRow, 'status' | 'wave' | 'is_verified' | 'is_sos' | 'flagged'>): boolean {
+export function canExpand(
+  r: Pick<BloodRequestRow, 'status' | 'wave' | 'is_verified' | 'is_sos' | 'flagged' | 'target_donor_id'>,
+): boolean {
+  if (r.target_donor_id) return false;
   return r.status === 'OPEN' && r.wave < maxAllowedWave(r);
 }
 
@@ -141,13 +149,42 @@ function waveForDistance(km: number): number {
   return idx === -1 ? MAX_WAVE : idx;
 }
 
+async function sendDonorAlertNotification(
+  r: BloodRequestRow,
+  donorId: string,
+  donorPhone: string,
+  distanceKm: number,
+  isDirect = false,
+): Promise<void> {
+  const unitsLeft = Math.max(1, r.units_needed - r.units_fulfilled);
+  const emergency = isEmergencyRequest(r);
+  const label = r.is_sos ? 'SOS' : r.urgency;
+  const distText = Number.isFinite(distanceKm) ? `${Math.round(distanceKm * 10) / 10} km away` : 'nearby';
+
+  await dispatchNotification({
+    userId: donorId,
+    recipientPhone: donorPhone,
+    channels: ['IN_APP', 'SMS_SIM', 'WHATSAPP_SIM'],
+    kind: 'BLOOD_REQUEST_ALERT',
+    title: isDirect
+      ? emergency
+        ? `${label}: Direct ${r.blood_group} emergency request ${distText}`
+        : `Direct request for ${r.blood_group} blood ${distText}`
+      : emergency
+        ? `${label}: ${r.blood_group} emergency blood needed ${distText}`
+        : `${r.blood_group} blood needed ${distText}`,
+    body: emergency
+      ? `${unitsLeft} unit(s) at ${r.hospital_name}. Open Hemohub (/donor) to respond via private chat or optional consented contact share.`
+      : `${unitsLeft} unit(s) at ${r.hospital_name}. Open Hemohub (/donor) to accept via private chat or decline (contact stays private).`,
+    actionUrl: '/donor',
+    metadata: { bloodRequestId: r.id, bloodGroup: r.blood_group, emergency, direct: isDirect },
+  });
+}
+
 /** Sends alerts to new donors up to the radius of `wave`. Returns how many donors were alerted. */
 export async function alertDonorsUpToWave(r: BloodRequestRow, wave: number): Promise<number> {
   const radius = WAVE_RADII_KM[Math.min(wave, MAX_WAVE)];
   const candidates = await findCandidates(r, radius);
-  const unitsLeft = Math.max(1, r.units_needed - r.units_fulfilled);
-  const emergency = isEmergencyRequest(r);
-  const label = r.is_sos ? 'SOS' : r.urgency;
 
   for (const c of candidates) {
     const inserted = await query<{ id: string }>(
@@ -158,22 +195,38 @@ export async function alertDonorsUpToWave(r: BloodRequestRow, wave: number): Pro
       [r.id, c.user_id, waveForDistance(c.distanceKm), c.distanceKm],
     );
     if (!inserted.rows[0]) continue;
-    await dispatchNotification({
-      userId: c.user_id,
-      recipientPhone: c.phone,
-      channels: ['IN_APP', 'SMS_SIM', 'WHATSAPP_SIM'],
-      kind: 'BLOOD_REQUEST_ALERT',
-      title: emergency
-        ? `${label}: ${r.blood_group} emergency blood needed ${c.distanceKm} km away`
-        : `${r.blood_group} blood needed ${c.distanceKm} km away`,
-      body: emergency
-        ? `${unitsLeft} unit(s) at ${r.hospital_name}. Open Hemohub (/donor) to respond via private chat or optional consented contact share.`
-        : `${unitsLeft} unit(s) at ${r.hospital_name}. Open Hemohub (/donor) to accept via private chat or decline (contact stays private).`,
-      actionUrl: '/donor',
-      metadata: { bloodRequestId: r.id, bloodGroup: r.blood_group, emergency },
-    });
+    await sendDonorAlertNotification(r, c.user_id, c.phone, c.distanceKm, false);
   }
   return candidates.length;
+}
+
+/** Alerts only the single donor selected by the requester from Find Blood. */
+export async function notifyDirectTargetDonor(
+  r: BloodRequestRow,
+  targetDonorId: string,
+): Promise<{ alerted: number }> {
+  const donorRes = await query<{ phone: string; lat: number; lng: number }>(
+    `SELECT u.phone, dp.lat, dp.lng
+     FROM users u
+     JOIN donor_profiles dp ON dp.user_id = u.id
+     WHERE u.id = $1`,
+    [targetDonorId],
+  );
+  const donor = donorRes.rows[0];
+  if (!donor) return { alerted: 0 };
+
+  const distanceKm = haversineKm(r.lat, r.lng, donor.lat, donor.lng);
+  const inserted = await query<{ id: string }>(
+    `INSERT INTO blood_request_responses (request_id, donor_id, wave, distance_km, status, contact_share_consent)
+     VALUES ($1, $2, $3, $4, 'ALERTED', FALSE)
+     ON CONFLICT (request_id, donor_id) DO NOTHING
+     RETURNING id`,
+    [r.id, targetDonorId, waveForDistance(distanceKm), distanceKm],
+  );
+  if (!inserted.rows[0]) return { alerted: 0 };
+
+  await sendDonorAlertNotification(r, targetDonorId, donor.phone, distanceKm, true);
+  return { alerted: 1 };
 }
 
 /** Moves the request to its next wave (or straight to `targetWave`) and alerts new donors. */
@@ -325,10 +378,14 @@ export async function alertNearbyCentres(r: BloodRequestRow, radiusKm = 40): Pro
 
 /** Auto-widen open requests whose current wave has gone quiet, and expire old requests. */
 export async function runWaveTick(intervalSeconds: number): Promise<void> {
-  await query(
+  const expired = await query<{ id: string }>(
     `UPDATE blood_requests SET status = 'EXPIRED', closed_at = NOW(), updated_at = NOW()
-     WHERE status = 'OPEN' AND expires_at <= NOW()`,
+     WHERE status = 'OPEN' AND expires_at <= NOW()
+     RETURNING id`,
   );
+  for (const row of expired.rows) {
+    broadcastPublicEvent({ type: 'feed:updated', payload: { id: row.id, status: 'EXPIRED' } });
+  }
 
   const res = await query<BloodRequestRow & { accepted: number }>(
     `SELECT br.*,

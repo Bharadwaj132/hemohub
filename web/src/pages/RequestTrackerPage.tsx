@@ -116,10 +116,15 @@ export function RequestTrackerPage() {
               {r.areaLabel && <span><MapPin size={13} /> {r.areaLabel}</span>}
               <span>{formatTimeAgo(r.createdAt, t)}</span>
             </div>
-            {(r.patientFirstName || r.requiredDate) && (
+            {(r.patientFirstName || r.attendeeFirstName || r.attendeePhone || r.requiredDate) && (
               <div className="hh-meta">
                 {r.patientFirstName && <span>{t('tracker.patientPrefix')} {r.patientFirstName} {r.patientLastName}</span>}
-                {r.attendeeFirstName && <span>{t('tracker.attendeePrefix')} {r.attendeeFirstName} {r.attendeeLastName}</span>}
+                {r.attendeeFirstName && (
+                  <span>
+                    {t('tracker.attendeePrefix')} {r.attendeeFirstName} {r.attendeeLastName}
+                    {r.attendeePhone ? ` (${r.attendeePhone})` : ''}
+                  </span>
+                )}
                 {r.requiredDate && (
                   <span>{t('tracker.neededByPrefix', { date: new Date(r.requiredDate).toLocaleDateString(locale) })}</span>
                 )}
@@ -194,6 +199,9 @@ export function RequestTrackerPage() {
       {/* Accepted donors */}
       <section id="accepted-donors" className="hh-card hh-stack">
         <strong>{t('tracker.acceptedDonorsTitle')}</strong>
+        <p className="hh-muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+          {t('tracker.requesterContactSharedRule')}
+        </p>
         <p className="hh-muted" style={{ margin: 0, fontSize: '0.82rem' }}>
           {isEmergency ? t('tracker.emergencyPrivacyRule') : t('tracker.standardPrivacyRule')}
         </p>

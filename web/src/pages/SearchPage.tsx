@@ -1,16 +1,15 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Award,
   Building2,
   CheckCircle2,
   Lock,
   MapPin,
+  MessageSquare,
   Navigation,
   Phone,
   Search,
   Send,
   ShieldAlert,
-  Star,
   Unlock,
   UserCheck,
 } from 'lucide-react';
@@ -28,6 +27,8 @@ import {
   type SearchResponse,
 } from '../api/types';
 import { AreaSearchInput, type GpsUseResult } from '../components/AreaSearchInput';
+import { ChatDrawer } from '../components/ChatDrawer';
+import { DirectDonorRequestModal } from '../components/DirectDonorRequestModal';
 import { SearchMap } from '../components/SearchMap';
 import { useAuth } from '../context/useAuth';
 import { getLanguageNativeName, hasExplicitLanguageChoice, type LanguageCode } from '../i18n';
@@ -97,8 +98,12 @@ export function SearchPage() {
     includeCompatible: true,
   });
 
-  const [activeTab, setActiveTab] = useState<'unified' | 'banks' | 'donors' | 'map'>('banks');
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<'unified' | 'banks' | 'donors' | 'map'>('unified');
   const [dismissedLangPrompt, setDismissedLangPrompt] = useState(() => hasExplicitLanguageChoice());
+  const [directTargetDonor, setDirectTargetDonor] = useState<DonorSearchResult | null>(null);
+  const [directSuccess, setDirectSuccess] = useState<{ requestId: string; alias: string } | null>(null);
+  const [activeChat, setActiveChat] = useState<{ id: string; title: string } | null>(null);
 
   const searchQuery = useQuery({
     queryKey: ['search', submittedParams],
@@ -255,44 +260,65 @@ export function SearchPage() {
     );
   };
 
-  const renderDonorCard = (donor: DonorSearchResult) => (
-    <article key={`donor-${donor.id}`} className="hh-card hh-result-card">
-      <div className="hh-result-card-head">
-        <div className="hh-result-meta-strip">
-          <span className="hh-blood-pill">{donor.bloodGroup}</span>
-          <span className="hh-meta-inline hh-meta-inline-donor">
-            <UserCheck size={13} /> {t('search.eligibleDonorBadge')}
-          </span>
-          {donor.matchType === 'COMPATIBLE' && (
-            <span className="hh-meta-inline hh-meta-inline-compat">{t('search.compatibleMatch')}</span>
-          )}
-        </div>
-        <span className="hh-distance-tag hh-distance-donor">{t('common.approxKmValue', { km: donor.distanceKm })}</span>
-      </div>
+  const renderDonorCard = (donor: DonorSearchResult) => {
+    const isPending = donor.directRequestStatus === 'ALERTED';
+    const isAccepted =
+      donor.directRequestStatus === 'ACCEPTED_PRIVATE' || donor.directRequestStatus === 'ACCEPTED_SHARE';
 
-      <div className="hh-result-identity">
-        <h3 className="hh-result-title">{donor.alias}</h3>
-        <div className="hh-muted hh-result-location">
-          <MapPin size={14} />
-          <span>{t('search.areaPrivacyGrid', { locality: donor.locality, city: donor.city })}</span>
+    return (
+      <article key={`donor-${donor.id}`} className="hh-card hh-result-card">
+        <div className="hh-result-card-head">
+          <div className="hh-result-meta-strip">
+            <span className="hh-blood-pill">{donor.bloodGroup}</span>
+            <span className="hh-meta-inline hh-meta-inline-donor">
+              <UserCheck size={13} /> {t('search.eligibleDonorBadge')}
+            </span>
+            {donor.matchType === 'COMPATIBLE' && (
+              <span className="hh-meta-inline hh-meta-inline-compat">{t('search.compatibleMatch')}</span>
+            )}
+          </div>
+          <span className="hh-distance-tag hh-distance-donor">{t('common.approxKmValue', { km: donor.distanceKm })}</span>
         </div>
-        <div className="hh-donor-stats-row">
-          <span className="hh-meta-inline hh-meta-inline-compat">
-            <Star size={13} /> {donor.starsCount}
-          </span>
-          <span className="hh-meta-inline">
-            <Award size={13} /> {t('search.donationsCount', { count: donor.donationCount })}
-          </span>
-        </div>
-      </div>
 
-      <div className="hh-result-footer">
-        <span className="hh-contact-status hh-contact-status-private">
-          <Lock size={13} /> {t('search.donorProtectedBadge')}
-        </span>
-      </div>
-    </article>
-  );
+        <div className="hh-result-identity">
+          <h3 className="hh-result-title">{donor.alias}</h3>
+          <div className="hh-muted hh-result-location">
+            <MapPin size={14} />
+            <span>{t('search.areaPrivacyGrid', { locality: donor.locality, city: donor.city })}</span>
+          </div>
+        </div>
+
+        <div className="hh-result-footer hh-between" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <span className="hh-contact-status hh-contact-status-private">
+            <Lock size={13} /> {t('search.donorProtectedBadge')}
+          </span>
+          <div className="hh-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {isAccepted && donor.contactRequestId ? (
+              <button
+                type="button"
+                className="hh-btn hh-btn-sm hh-btn-success"
+                onClick={() => setActiveChat({ id: donor.contactRequestId!, title: donor.alias })}
+              >
+                <MessageSquare size={14} /> {t('search.directOpenChatBtn')}
+              </button>
+            ) : isPending && donor.directRequestId ? (
+              <Link to={`/requests/${donor.directRequestId}`} className="hh-btn hh-btn-sm hh-btn-secondary">
+                {t('search.directStatusPending')}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="hh-btn hh-btn-sm hh-btn-primary"
+                onClick={() => setDirectTargetDonor(donor)}
+              >
+                <Send size={13} /> {t('search.requestThisDonorBtn')}
+              </button>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  };
 
   return (
     <div className="hh-stack" style={{ gap: 18 }}>
@@ -478,17 +504,17 @@ export function SearchPage() {
             <div className="hh-chips">
               <button
                 type="button"
-                className={`hh-chip ${activeTab === 'banks' ? 'selected' : ''}`}
-                onClick={() => setActiveTab('banks')}
-              >
-                {t('search.tabBanks')} ({data.counts.bloodBanks})
-              </button>
-              <button
-                type="button"
                 className={`hh-chip ${activeTab === 'unified' ? 'selected' : ''}`}
                 onClick={() => setActiveTab('unified')}
               >
                 {t('search.tabUnified')} ({data.counts.total})
+              </button>
+              <button
+                type="button"
+                className={`hh-chip ${activeTab === 'banks' ? 'selected' : ''}`}
+                onClick={() => setActiveTab('banks')}
+              >
+                {t('search.tabBanks')} ({data.counts.bloodBanks})
               </button>
               <button
                 type="button"
@@ -506,6 +532,41 @@ export function SearchPage() {
               </button>
             </div>
           </div>
+
+          {directSuccess && (
+            <div className="hh-alert hh-alert-success hh-between" style={{ gap: 10 }}>
+              <span>{t('search.directSentSuccess', { alias: directSuccess.alias })}</span>
+              <Link to={`/requests/${directSuccess.requestId}`} className="hh-btn hh-btn-sm hh-btn-primary">
+                {t('search.directTrackLink')}
+              </Link>
+            </div>
+          )}
+
+          {directTargetDonor && (
+            <DirectDonorRequestModal
+              donor={directTargetDonor}
+              defaultBloodGroup={bloodGroup}
+              defaultArea={data?.origin.label || areaText}
+              defaultCoords={
+                data?.origin
+                  ? { lat: data.origin.lat, lng: data.origin.lng }
+                  : gpsCoords ?? undefined
+              }
+              onClose={() => setDirectTargetDonor(null)}
+              onSent={({ detail, donor }) => {
+                setDirectTargetDonor(null);
+                setDirectSuccess({ requestId: detail.request.id, alias: donor.alias });
+                void queryClient.invalidateQueries({ queryKey: ['search'] });
+                void queryClient.invalidateQueries({ queryKey: ['blood-requests'] });
+              }}
+            />
+          )}
+
+          <ChatDrawer
+            requestId={activeChat?.id ?? null}
+            title={activeChat?.title ?? ''}
+            onClose={() => setActiveChat(null)}
+          />
 
           {data.counts.total === 0 ? (
             <div className="hh-card">{t('search.noResults')}</div>

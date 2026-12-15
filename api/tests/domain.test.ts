@@ -3,6 +3,7 @@ import { resolveRolesForLogin } from '../src/routes/auth';
 import { getCompatibleGroups } from '../src/services/compatibility';
 import { COOLDOWN_DAYS, computeStarTier, evaluateDonorEligibility } from '../src/services/cooldown';
 import { computeDaysUntilDue, computeNextDueDate } from '../src/services/recurring';
+import { fetchMockEraktkoshCamps } from '../src/services/eraktkoshCamps';
 import {
   formatNominatimReverseLocation,
   haversineKm,
@@ -197,5 +198,24 @@ describe('Hemohub domain rules', () => {
 
     expect(computeDaysUntilDue('2026-12-18', new Date('2026-12-15T10:00:00Z'))).toBe(3);
     expect(computeDaysUntilDue('2026-12-15', new Date('2026-12-15T18:00:00Z'))).toBe(0);
+  });
+
+  it('materializes realistic upcoming e-RaktKosh camp schedules across Telangana, Karnataka, and Delhi', () => {
+    const ref = new Date('2026-12-15T06:00:00Z');
+    const camps = fetchMockEraktkoshCamps(ref);
+    expect(camps.length).toBeGreaterThanOrEqual(10);
+    expect(new Set(camps.map((c) => c.state))).toEqual(new Set(['Telangana', 'Karnataka', 'Delhi']));
+
+    for (const c of camps) {
+      expect(new Date(c.starts_at).getTime()).toBeGreaterThan(ref.getTime());
+      expect(new Date(c.ends_at).getTime()).toBeGreaterThan(new Date(c.starts_at).getTime());
+      expect(c.time_window).toMatch(/AM.*PM|AM.*AM|PM.*PM/);
+      expect(c.conducted_by.length).toBeGreaterThan(3);
+      expect(c.organized_by.length).toBeGreaterThan(3);
+      expect(c.contact_phone).toMatch(/^\+91\d{10}$/);
+      expect(c.district.length).toBeGreaterThan(2);
+      expect(c.source).toBe('eraktkosh_mock');
+      expect(c.directions_url).toContain('google.com/maps/dir');
+    }
   });
 });
