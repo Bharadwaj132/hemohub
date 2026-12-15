@@ -59,16 +59,17 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {isOffline && (
-        <div className="hh-offline-bar" role="status">
-          <WifiOff size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-          {t('app.offlineBanner')}
-        </div>
-      )}
+      <div className="hh-sticky-top">
+        {isOffline && (
+          <div className="hh-offline-bar" role="status">
+            <WifiOff size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+            {t('app.offlineBanner')}
+          </div>
+        )}
 
-      <AnnouncementTicker />
+        <AnnouncementTicker />
 
-      <header className="hh-header">
+        <header className="hh-header">
         <div className="hh-container hh-header-inner">
           <NavLink to="/" className="hh-brand">
             <span className="hh-brand-badge" aria-hidden="true">
@@ -179,6 +180,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
+      </div>
 
       <main className="hh-container hh-main" style={{ flex: 1, width: "100%" }}>
         {liveBanner && (

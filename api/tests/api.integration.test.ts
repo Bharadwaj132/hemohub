@@ -835,4 +835,31 @@ describe.skipIf(!runDbTests)('Hemohub API End-to-End Integration', () => {
     await query('DELETE FROM blood_requests WHERE id = $1', [directReqId]);
     await query('DELETE FROM users WHERE id = $1', [seeker.userId]);
   });
+
+  it('checks account/donor registration status without leaking PII and prevents duplicate donor registration', async () => {
+    const unknownRes = await request(app).post('/api/v1/auth/account-status').send({ phone: '9000009998' });
+    expect(unknownRes.status).toBe(200);
+    expect(unknownRes.body).toEqual({ registered: false, hasDonorProfile: false, isDonor: false });
+
+    const seekerRes = await request(app).post('/api/v1/auth/account-status').send({ phone: '9000000004' });
+    expect(seekerRes.status).toBe(200);
+    expect(seekerRes.body).toEqual({ registered: true, hasDonorProfile: false, isDonor: false });
+    expect(JSON.stringify(seekerRes.body)).not.toContain('9000000004');
+
+    const donorRes = await request(app).post('/api/v1/auth/account-status').send({ phone: '9000000101' });
+    expect(donorRes.status).toBe(200);
+    expect(donorRes.body).toEqual({ registered: true, hasDonorProfile: true, isDonor: true });
+    expect(JSON.stringify(donorRes.body)).not.toContain('Ravi');
+
+    const donorAuth = await loginWithDemoPhone('9000000101');
+    const dupDonorRes = await request(app)
+      .put('/api/v1/donor/profile')
+      .set('Authorization', `Bearer ${donorAuth.token}`)
+      .send({
+        bloodGroup: 'O+',
+        locality: 'Kondapur',
+        createOnly: true,
+      });
+    expect(dupDonorRes.status).toBe(409);
+  });
 });

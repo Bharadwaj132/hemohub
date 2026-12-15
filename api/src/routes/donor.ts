@@ -26,6 +26,7 @@ const DonorProfileSchema = z.object({
   email: z.string().trim().email('Enter a valid email').max(120).or(z.literal('')).optional(),
   dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   supportsRecurring: z.boolean().optional(),
+  createOnly: z.boolean().optional(),
 });
 
 donorRouter.get('/donor/profile', requireAuth, async (req, res, next) => {
@@ -131,7 +132,15 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
     const roundedLat = roundPrivacyCoord(lat);
     const roundedLng = roundPrivacyCoord(lng);
 
-    const saved = await withTransaction(async (client) => {
+    const outcome = await withTransaction(async (client) => {
+      const existing = await client.query<{ donation_count: number; stars_count: number }>(
+        'SELECT donation_count, stars_count FROM donor_profiles WHERE user_id = $1',
+        [req.user!.id],
+      );
+      if (parsed.createOnly && existing.rows[0]) {
+        return { conflict: true as const };
+      }
+
       await client.query(
         `UPDATE users
          SET roles = CASE WHEN NOT ('DONOR' = ANY(roles)) THEN array_append(roles, 'DONOR') ELSE roles END,
@@ -149,11 +158,6 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
       if (parsed.email !== undefined) {
         await client.query('UPDATE users SET email = $1, updated_at = NOW() WHERE id = $2', [parsed.email, req.user!.id]);
       }
-
-      const existing = await client.query<{ donation_count: number; stars_count: number }>(
-        'SELECT donation_count, stars_count FROM donor_profiles WHERE user_id = $1',
-        [req.user!.id],
-      );
 
       const upsert = await client.query<{
         user_id: string;
@@ -217,8 +221,15 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
           req.user!.id,
         ]);
       }
-      return upsert.rows[0];
+      return { conflict: false as const, row: upsert.rows[0] };
     });
+
+    if (outcome.conflict) {
+      res.status(409).json({ error: 'You are already registered as a donor.' });
+      return;
+    }
+
+    const saved = outcome.row;
 
     await recordAudit(req.user!.id, 'donor.profile_updated', 'donor', req.user!.id, {
       bloodGroup: saved.blood_group,

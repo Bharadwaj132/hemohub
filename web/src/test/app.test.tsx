@@ -1731,4 +1731,307 @@ describe('Hemohub PWA UI', () => {
     });
     expect(screen.queryByRole('link', { name: /Become a donor/i })).not.toBeInTheDocument();
   });
+
+  it('keeps sticky top ticker/header container, enforces blood-group compatibility on /r/:id, and guides donor vs unregistered flows', async () => {
+    const publicReq = {
+      id: 'req-ab-pos',
+      bloodGroup: 'AB+',
+      component: 'PRBC',
+      unitsNeeded: 2,
+      unitsFulfilled: 0,
+      urgency: 'URGENT',
+      isSos: false,
+      hospitalName: 'KIMS Kondapur',
+      areaLabel: 'Kondapur',
+      requiredDate: '2026-12-16',
+      isVerified: true,
+      status: 'OPEN',
+      createdAt: new Date().toISOString(),
+    };
+
+    const respondPayloads: Array<Record<string, unknown>> = [];
+
+    // 1. Incompatible logged-in donor (A+ cannot donate to O- PRBC) sees ONLY share options
+    window.localStorage.setItem('hemohub_access_token', 'donor-a-pos');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v1/me')) {
+        return new Response(
+          JSON.stringify({
+            id: 'donor-a-pos',
+            phone: '+919000000105',
+            fullName: 'Ananya Donor',
+            roles: ['DONOR'],
+            preferredLanguage: 'en',
+            organizations: [],
+            unreadNotifications: 0,
+            hasDonorProfile: true,
+            donorBloodGroup: 'A+',
+            donorAvailable: true,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/blood-requests/req-o-neg/public')) {
+        return new Response(
+          JSON.stringify({ request: { ...publicReq, id: 'req-o-neg', bloodGroup: 'O-' } }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/profile')) {
+        return new Response(
+          JSON.stringify({
+            profile: {
+              userId: 'donor-a-pos',
+              bloodGroup: 'A+',
+              locality: 'Kondapur',
+              city: 'Hyderabad',
+              state: 'Telangana',
+              lat: 17.46,
+              lng: 78.36,
+              isAvailable: true,
+              lastDonationDate: null,
+              donationCount: 1,
+              starsCount: 1,
+              tier: 'FIRST_DROP',
+              livesImpacted: 3,
+              eligibility: { isEligible: true, daysSinceLastDonation: null, daysRemaining: 0, nextEligibleDate: null },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/alerts')) {
+        return new Response(JSON.stringify({ alerts: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ feed: [] }), { status: 200 });
+    });
+
+    const incompatView = renderAt('/r/req-o-neg');
+    await waitFor(() => {
+      expect(screen.getByText(/KIMS Kondapur, Kondapur/i)).toBeInTheDocument();
+    });
+    expect(document.querySelector('.hh-sticky-top .hh-ticker')).toBeInTheDocument();
+    expect(document.querySelector('.hh-sticky-top .hh-header')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /I can donate/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Directions/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Share this request/i)).toBeInTheDocument();
+    expect(screen.getByText(/Your blood group \(A\+\) is not compatible with this O-/i)).toBeInTheDocument();
+    incompatView.unmount();
+
+    // 2. Compatible logged-in donor (O- universal RBC donor on AB+ request) sees I Can Donate
+    vi.restoreAllMocks();
+    window.localStorage.setItem('hemohub_access_token', 'donor-o-neg');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v1/me')) {
+        return new Response(
+          JSON.stringify({
+            id: 'donor-o-neg',
+            phone: '+919000000106',
+            fullName: 'Vikram O-Neg',
+            roles: ['DONOR'],
+            preferredLanguage: 'en',
+            organizations: [],
+            unreadNotifications: 0,
+            hasDonorProfile: true,
+            donorBloodGroup: 'O-',
+            donorAvailable: true,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/blood-requests/req-ab-pos/public')) {
+        return new Response(JSON.stringify({ request: publicReq }), { status: 200 });
+      }
+      if (url.includes('/api/v1/donor/profile')) {
+        return new Response(
+          JSON.stringify({
+            profile: {
+              userId: 'donor-o-neg',
+              bloodGroup: 'O-',
+              locality: 'Kondapur',
+              city: 'Hyderabad',
+              state: 'Telangana',
+              lat: 17.46,
+              lng: 78.36,
+              isAvailable: true,
+              lastDonationDate: null,
+              donationCount: 1,
+              starsCount: 1,
+              tier: 'FIRST_DROP',
+              livesImpacted: 3,
+              eligibility: { isEligible: true, daysSinceLastDonation: null, daysRemaining: 0, nextEligibleDate: null },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/alerts')) {
+        return new Response(JSON.stringify({ alerts: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ feed: [] }), { status: 200 });
+    });
+
+    const compatView = renderAt('/r/req-ab-pos');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /I can donate/i })).toBeInTheDocument();
+    });
+    compatView.unmount();
+
+    // 3. Unauthenticated user clicks I Can Donate: checks status instead of forcing registration,
+    // shows Sign In + Register for unregistered, redirects donor to Sign In, returns to complete donation
+    vi.restoreAllMocks();
+    window.localStorage.removeItem('hemohub_access_token');
+    let loggedInAfterOtp = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/v1/blood-requests/req-ab-pos/public')) {
+        return new Response(JSON.stringify({ request: publicReq }), { status: 200 });
+      }
+      if (url.includes('/api/v1/auth/account-status')) {
+        const body = JSON.parse(String(init?.body)) as { phone: string };
+        if (body.phone === '9000000101') {
+          return new Response(
+            JSON.stringify({ registered: true, hasDonorProfile: true, isDonor: true }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({ registered: false, hasDonorProfile: false, isDonor: false }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/auth/otp/request')) {
+        return new Response(JSON.stringify({ phone: '+919000000101', devOtp: '654321' }), { status: 202 });
+      }
+      if (url.includes('/api/v1/auth/otp/verify')) {
+        loggedInAfterOtp = true;
+        return new Response(
+          JSON.stringify({
+            accessToken: 'donor-jwt',
+            isNew: false,
+            user: {
+              id: 'donor-101',
+              phone: '+919000000101',
+              fullName: 'Ravi Teja',
+              roles: ['DONOR'],
+              preferredLanguage: 'en',
+              organizations: [],
+              unreadNotifications: 0,
+              hasDonorProfile: true,
+              donorBloodGroup: 'O+',
+              donorAvailable: true,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/me') && loggedInAfterOtp) {
+        return new Response(
+          JSON.stringify({
+            id: 'donor-101',
+            phone: '+919000000101',
+            fullName: 'Ravi Teja',
+            roles: ['DONOR'],
+            preferredLanguage: 'en',
+            organizations: [],
+            unreadNotifications: 0,
+            hasDonorProfile: true,
+            donorBloodGroup: 'O+',
+            donorAvailable: true,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/profile')) {
+        return new Response(
+          JSON.stringify({
+            profile: {
+              userId: 'donor-101',
+              bloodGroup: 'O+',
+              locality: 'Kondapur',
+              city: 'Hyderabad',
+              state: 'Telangana',
+              lat: 17.46,
+              lng: 78.36,
+              isAvailable: true,
+              lastDonationDate: null,
+              donationCount: 4,
+              starsCount: 4,
+              tier: 'BRONZE_LIFESAVER',
+              livesImpacted: 12,
+              eligibility: { isEligible: true, daysSinceLastDonation: null, daysRemaining: 0, nextEligibleDate: null },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/alerts')) {
+        return new Response(JSON.stringify({ alerts: [] }), { status: 200 });
+      }
+      if (url.includes('/api/v1/blood-requests/req-ab-pos/respond') && init?.method === 'POST') {
+        respondPayloads.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ status: 'ACCEPTED_PRIVATE', contactRequestId: 'cr-linked' }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({ feed: [] }), { status: 200 });
+    });
+
+    const anonView = renderAt('/r/req-ab-pos');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /I can donate/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /I can donate/i }));
+
+    // Does NOT directly redirect to /register-donor; opens status check
+    expect(screen.getByText(/Continue to Donate/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Mobile Number \(10 digits\)/i), { target: { value: '9000009876' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
+
+    // Unregistered mobile sees BOTH Sign In and Sign Up / Register as Donor options
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Sign Up \/ Register as Donor/i })).toHaveAttribute(
+        'href',
+        '/register-donor?returnTo=%2Fr%2Freq-ab-pos%3Fdonate%3D1&phone=9000009876',
+      );
+    });
+
+    // Registered donor mobile redirects automatically to /login, then returns to /r/req-ab-pos?donate=1
+    fireEvent.change(screen.getByLabelText(/Mobile Number \(10 digits\)/i), { target: { value: '9000000101' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Sign in with Mobile OTP/i })).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText(/Mobile Number/i)).toHaveValue('9000000101');
+    fireEvent.click(screen.getByRole('button', { name: /Send OTP/i }));
+    await waitFor(() => {
+      expect(screen.getByText('654321')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Fill OTP/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Verify & Sign In/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Confirm Donation Response/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Accept \(Keep Contact Private\)/i }));
+    await waitFor(() => {
+      expect(respondPayloads).toHaveLength(1);
+    });
+    expect(respondPayloads[0]).toEqual({ action: 'PRIVATE' });
+    anonView.unmount();
+
+    // 4. Duplicate donor registration guard on /register-donor when already registered as donor
+    window.localStorage.setItem('hemohub_access_token', 'donor-jwt');
+    renderAt('/register-donor?returnTo=%2Fr%2Freq-ab-pos%3Fdonate%3D1');
+    await waitFor(() => {
+      expect(screen.getByText(/Already Registered as a Donor/i)).toBeInTheDocument();
+    });
+    expect(screen.getByRole('link', { name: /Continue to Blood Request/i })).toHaveAttribute(
+      'href',
+      '/r/req-ab-pos?donate=1',
+    );
+  });
 });

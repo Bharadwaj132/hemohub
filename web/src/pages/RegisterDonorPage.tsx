@@ -1,7 +1,8 @@
 import { useMutation } from '@tanstack/react-query';
+import { CheckCircle2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { BLOOD_GROUPS, type BloodGroup, type DonorProfile, type ResolvedLocation } from '../api/types';
 import { AreaSearchInput } from '../components/AreaSearchInput';
@@ -9,6 +10,7 @@ import { PhoneRegisterArt } from '../components/Illustrations';
 import { OtpPhoneField } from '../components/OtpPhoneField';
 import { useAuth } from '../context/useAuth';
 import { translateApiError } from '../i18n/format';
+import { sanitizeReturnPath } from '../utils/roles';
 import { UField } from './NewRequestPage';
 
 function ageFrom(dob: string) {
@@ -19,9 +21,13 @@ export function RegisterDonorPage() {
   const { t } = useTranslation();
   const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
+  const [urlParams] = useSearchParams();
+  const returnTo = sanitizeReturnPath(urlParams.get('returnTo'));
+  const prefillPhone = (urlParams.get('phone') || '').replace(/\D/g, '').slice(-10);
+
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
-  const [mobile, setMobile] = useState('');
+  const [mobile, setMobile] = useState(prefillPhone);
   const [email, setEmail] = useState('');
   const [bloodGroup, setBloodGroup] = useState<BloodGroup | ''>('');
   const [dob, setDob] = useState('');
@@ -63,13 +69,44 @@ export function RegisterDonorPage() {
           lat: loc?.lat,
           lng: loc?.lng,
           isAvailable: true,
+          createOnly: true,
         }),
       }),
     onSuccess: async () => {
       await refreshUser();
-      navigate('/donor', { state: { registered: true } });
+      navigate(returnTo || '/donor', { state: { registered: true } });
     },
   });
+
+  if (user?.hasDonorProfile) {
+    return (
+      <div className="hh-card hh-stack" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
+        <div className="hh-row" style={{ justifyContent: 'center', color: 'var(--hh-success-text)' }}>
+          <CheckCircle2 size={24} />
+          <h1 style={{ margin: 0, fontSize: '1.35rem' }}>{t('registerDonor.alreadyRegisteredTitle')}</h1>
+        </div>
+        <p className="hh-muted" style={{ margin: 0 }}>
+          {t('registerDonor.alreadyRegisteredDesc', { group: user.donorBloodGroup ?? '' })}
+        </p>
+        <div className="hh-row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: 10 }}>
+          {returnTo ? (
+            <>
+              <Link to={returnTo} className="hh-btn hh-btn-primary">
+                {t('registerDonor.continueToRequestBtn')}
+              </Link>
+              <Link to="/donor" className="hh-btn hh-btn-secondary">
+                {t('requests.goToDonorHub')}
+              </Link>
+            </>
+          ) : (
+            <Link to="/donor" className="hh-btn hh-btn-primary">
+              {t('requests.goToDonorHub')}
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="hh-stack" style={{ gap: 0 }}>

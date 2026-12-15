@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import type { SessionUser } from '../api/types';
 import { useAuth } from '../context/useAuth';
@@ -22,6 +22,7 @@ import {
   getDashboardPathForRole,
   inferLoginRoleFromPath,
   isDonorUser,
+  sanitizeReturnPath,
   type LoginRole,
 } from '../utils/roles';
 
@@ -53,13 +54,14 @@ export function LoginPage() {
   const { user, setSession } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const routeState = (location.state as { from?: string; role?: LoginRole } | null) ?? null;
-  const requestedFrom = routeState?.from;
+  const [urlParams] = useSearchParams();
+  const routeState = (location.state as { from?: string; role?: LoginRole; phone?: string } | null) ?? null;
+  const requestedFrom = routeState?.from ?? sanitizeReturnPath(urlParams.get('from')) ?? undefined;
 
   const [selectedRole, setSelectedRole] = useState<LoginRole>(
     () => routeState?.role ?? inferLoginRoleFromPath(requestedFrom),
   );
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(() => (routeState?.phone ?? '').replace(/\D/g, '').slice(-10));
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [devOtp, setDevOtp] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -136,7 +138,9 @@ export function LoginPage() {
         }),
       });
       setSession(res.accessToken, res.user);
-      if (requestedFrom && canAccessRoute(requestedFrom, res.user)) {
+      if (requestedFrom && requestedFrom.includes('donate=1') && !res.user.hasDonorProfile) {
+        navigate(`/register-donor?returnTo=${encodeURIComponent(requestedFrom)}`);
+      } else if (requestedFrom && canAccessRoute(requestedFrom, res.user)) {
         navigate(requestedFrom);
       } else {
         navigate(getDashboardPathForRole(selectedRole));

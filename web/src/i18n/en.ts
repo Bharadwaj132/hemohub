@@ -565,6 +565,9 @@ export const en = {
     locationPlaceholder: 'Enter your area',
     locationHint: '(To connect you with nearby requests · rounded to ~1 km)',
     submitBtn: 'Register as donor',
+    alreadyRegisteredTitle: 'Already Registered as a Donor',
+    alreadyRegisteredDesc: 'Your account already has a registered donor profile ({{group}}). No duplicate registration is needed.',
+    continueToRequestBtn: 'Continue to Blood Request',
   },
   donor: {
     title: 'Donor Hub & Privacy Controls',
@@ -744,6 +747,20 @@ export const en = {
     neededHeadlinePlural: '{{count}} units of {{component}} needed',
     closedHeadline: 'This request is closed',
     iCanDonate: 'I can donate',
+    incompatibleNotice:
+      'Your blood group ({{donorGroup}}) is not compatible with this {{bloodGroup}} ({{component}}) request. You can still help immediately by sharing this request.',
+    respondSectionTitle: 'Confirm Donation Response',
+    authCheckTitle: 'Continue to Donate',
+    authCheckDesc:
+      'Enter your 10-digit mobile number to check if you already have a registered donor profile before signing in or signing up.',
+    mobileInputLabel: 'Mobile Number (10 digits)',
+    checkContinueBtn: 'Continue',
+    existingAccountNeedsDonor:
+      'You already have a Hemohub account, but donor registration is not completed yet. Sign in or complete donor registration below:',
+    notRegisteredChoice:
+      'No registered donor profile was found for this number yet. Choose Sign In or Sign Up / Register as Donor to continue:',
+    registerAsDonorBtn: 'Sign Up / Register as Donor',
+    alreadyRegisteredHint: 'Already registered as a donor?',
     neverPayNote:
       'Never pay for blood. Contact details are shared only in emergencies and only with explicit donor consent.',
     shareTitle: 'Hemohub blood request',

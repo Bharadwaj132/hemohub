@@ -64,3 +64,9 @@ export function inferLoginRoleFromPath(path?: string): LoginRole {
   if (path?.startsWith('/donor')) return 'DONOR';
   return 'SEEKER';
 }
+
+export function sanitizeReturnPath(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  if (!raw.startsWith('/') || raw.startsWith('//')) return null;
+  return raw;
+}

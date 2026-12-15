@@ -16,6 +16,10 @@ const OtpRequestSchema = z.object({
   loginRole: z.enum(LOGIN_ROLES).optional(),
 });
 
+const AccountStatusSchema = z.object({
+  phone: z.string().min(10, 'Enter a valid 10-digit mobile number'),
+});
+
 const OtpVerifySchema = z.object({
   phone: z.string().min(10),
   code: z.string().length(6, 'Enter the 6-digit verification code'),
@@ -154,6 +158,45 @@ async function buildUserSessionPayload(userId: string) {
     donorAvailable: donorRes.rows[0]?.is_available ?? null,
   };
 }
+
+authRouter.post('/auth/account-status', async (req, res, next) => {
+  try {
+    const parsed = AccountStatusSchema.parse(req.body);
+    const phone = normalizeIndianPhone(parsed.phone);
+    const userRes = await query<{
+      id: string;
+      is_active: boolean;
+      roles: UserRole[];
+      has_donor_profile: boolean;
+    }>(
+      `SELECT u.id, u.is_active, u.roles,
+              EXISTS (SELECT 1 FROM donor_profiles dp WHERE dp.user_id = u.id) AS has_donor_profile
+       FROM users u
+       WHERE u.phone = $1`,
+      [phone],
+    );
+    const existing = userRes.rows[0] ?? null;
+    if (existing && !existing.is_active) {
+      res.status(403).json({ error: 'Your account is suspended. Please contact support.' });
+      return;
+    }
+    res.json({
+      registered: Boolean(existing),
+      hasDonorProfile: Boolean(existing?.has_donor_profile),
+      isDonor: Boolean(existing && (existing.has_donor_profile || existing.roles.includes('DONOR'))),
+    });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: err.errors[0]?.message ?? 'Enter a valid 10-digit mobile number' });
+      return;
+    }
+    if (err instanceof Error && err.message.includes('mobile number')) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    next(err);
+  }
+});
 
 authRouter.post('/auth/otp/request', async (req, res, next) => {
   try {
