@@ -23,7 +23,9 @@ export function DonateMenu({ variant = 'nav', className = '' }: DonateMenuProps)
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const showDonorTools = !user || isDonorUser(user);
+  const isDonor = isDonorUser(user);
+  const showDonorHub = !user || isDonor;
+  const showBecomeDonor = !isDonor;
   const isRouteActive = DONATE_PATHS.has(location.pathname);
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export function DonateMenu({ variant = 'nav', className = '' }: DonateMenuProps)
           role="menu"
           aria-label={t('nav.donateMenuLabel')}
         >
-          {showDonorTools && (
+          {showDonorHub && (
             <NavLink
               to="/donor"
               role="menuitem"
@@ -107,7 +109,7 @@ export function DonateMenu({ variant = 'nav', className = '' }: DonateMenuProps)
             </span>
           </NavLink>
 
-          {showDonorTools && (
+          {showBecomeDonor && (
             <NavLink
               to="/register-donor"
               role="menuitem"

@@ -1653,4 +1653,81 @@ describe('Hemohub PWA UI', () => {
       screen.getByText(/Your contact details \(attendee name and mobile number\) are shared with each donor once they accept/i),
     ).toBeInTheDocument();
   });
+
+  it('hides Become a donor for existing donors while showing it to seekers in Donate menu, footer, drawer, and Camps', async () => {
+    const setupRoleSession = (role: 'SEEKER' | 'DONOR') => {
+      window.localStorage.setItem('hemohub_access_token', `${role.toLowerCase()}-jwt`);
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('/api/v1/me')) {
+          return new Response(
+            JSON.stringify({
+              id: role === 'DONOR' ? 'donor-1' : 'seeker-1',
+              phone: role === 'DONOR' ? '+919000000101' : '+919000000004',
+              fullName: role === 'DONOR' ? 'Ravi Teja' : 'Arjun Verma',
+              roles: [role],
+              preferredLanguage: 'en',
+              organizations: [],
+              unreadNotifications: 0,
+              hasDonorProfile: role === 'DONOR',
+              donorBloodGroup: role === 'DONOR' ? 'O+' : null,
+              donorAvailable: role === 'DONOR' ? true : null,
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ feed: [], camps: [] }), { status: 200 });
+      });
+    };
+
+    // 1. Seeker sees Become a donor (not Donor Hub) in Donate dropdown, footer, drawer, and Camps
+    setupRoleSession('SEEKER');
+    const seekerHome = renderAt('/');
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /Donate/i }).length).toBeGreaterThanOrEqual(2);
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /Donate/i })[0]);
+    const seekerMenu = screen.getByRole('menu', { name: /Donate menu/i });
+    expect(within(seekerMenu).getByRole('menuitem', { name: /Become a donor/i })).toHaveAttribute(
+      'href',
+      '/register-donor',
+    );
+    expect(within(seekerMenu).getByRole('menuitem', { name: /Blood Donation Camps/i })).toBeInTheDocument();
+    expect(within(seekerMenu).queryByRole('menuitem', { name: /Donor Hub/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /^Become a donor$/i }).length).toBeGreaterThan(0);
+    seekerHome.unmount();
+
+    const seekerCamps = renderAt('/camps');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Blood Donation Camps/i })).toBeInTheDocument();
+    });
+    expect(screen.getAllByRole('link', { name: /Become a donor/i }).length).toBeGreaterThan(0);
+    seekerCamps.unmount();
+
+    // 2. Existing Donor sees Donor Hub & Camps, and NEVER sees Become a donor
+    vi.restoreAllMocks();
+    setupRoleSession('DONOR');
+    const donorHome = renderAt('/');
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /Donate/i }).length).toBeGreaterThanOrEqual(2);
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /Donate/i })[0]);
+    const donorMenu = screen.getByRole('menu', { name: /Donate menu/i });
+    expect(within(donorMenu).getByRole('menuitem', { name: /Donor Hub/i })).toHaveAttribute('href', '/donor');
+    expect(within(donorMenu).getByRole('menuitem', { name: /Blood Donation Camps/i })).toBeInTheDocument();
+    expect(within(donorMenu).queryByRole('menuitem', { name: /Become a donor/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Menu/i }));
+    const drawer = await screen.findByRole('complementary', { name: /Main navigation/i });
+    expect(within(drawer).getByRole('link', { name: /Donor Hub/i })).toBeInTheDocument();
+    expect(within(drawer).queryByRole('link', { name: /Become a donor/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Become a donor$/i })).not.toBeInTheDocument();
+    donorHome.unmount();
+
+    renderAt('/camps');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Blood Donation Camps/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('link', { name: /Become a donor/i })).not.toBeInTheDocument();
+  });
 });

@@ -23,7 +23,7 @@ export const en = {
     donate: 'Donate',
     donateMenuLabel: 'Donate menu',
     donor: 'Donor Hub',
-    donorHubDesc: 'Manage availability, 90-day cooldown, alerts & QR pass',
+    donorHubDesc: 'Manage availability, 90-day cooldown & alerts',
     camps: 'Blood Donation Camps',
     campsDesc: 'e-RaktKosh synced camp schedule by state & district',
     requests: 'My Requests',

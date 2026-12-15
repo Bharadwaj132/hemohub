@@ -19,11 +19,15 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import type { BloodCamp, CampsResponse } from '../api/types';
+import { useAuth } from '../context/useAuth';
 import { getDateLocale } from '../i18n/format';
+import { isDonorUser } from '../utils/roles';
 import { saveViewerCoords } from '../utils/viewerLocation';
 
 export function CampsPage() {
   const { t, i18n } = useTranslation();
+  const { user } = useAuth();
+  const showBecomeDonor = !isDonorUser(user);
   const locale = getDateLocale(i18n.language);
 
   const [stateFilter, setStateFilter] = useState('');
@@ -94,9 +98,11 @@ export function CampsPage() {
           <span className="hh-badge hh-badge-info">
             <BadgeCheck size={13} /> {syncMeta?.label ?? t('camps.syncBadge')}
           </span>
-          <Link to="/register-donor" className="hh-btn hh-btn-sm hh-btn-secondary">
-            {t('nav.becomeDonor')}
-          </Link>
+          {showBecomeDonor && (
+            <Link to="/register-donor" className="hh-btn hh-btn-sm hh-btn-secondary">
+              {t('nav.becomeDonor')}
+            </Link>
+          )}
         </div>
       </div>
 

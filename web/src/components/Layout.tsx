@@ -47,7 +47,9 @@ export function Layout({ children }: { children: ReactNode }) {
 
   const isOrgAdmin = isOrgAdminUser(user);
   const isSuperAdmin = isSuperAdminUser(user);
-  const showDonorNav = !user || isDonorUser(user);
+  const isDonor = isDonorUser(user);
+  const showDonorNav = !user || isDonor;
+  const showBecomeDonor = !isDonor;
   const showSeekerNav = !user || isSeekerUser(user);
   const activeLang = (i18n.language || 'en').split('-')[0] as LanguageCode;
 
@@ -207,7 +209,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
           <div className="hh-footer-links">
             <NavLink to="/search">{t('nav.search')}</NavLink>
-            <NavLink to="/register-donor">{t('nav.becomeDonor')}</NavLink>
+            {showBecomeDonor && <NavLink to="/register-donor">{t('nav.becomeDonor')}</NavLink>}
             <NavLink to="/request/new">{t('nav.requestBlood')}</NavLink>
             <NavLink to="/terms">{t('nav.terms')}</NavLink>
             <NavLink to="/privacy">{t('nav.privacy')}</NavLink>
@@ -289,7 +291,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <NavLink to="/camps" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
                 <Tent size={18} /> {t('nav.camps')}
               </NavLink>
-              {showDonorNav && (
+              {showBecomeDonor && (
                 <NavLink to="/register-donor" className={({ isActive }) => `hh-mobile-nav-link ${isActive ? 'active' : ''}`}>
                   <HeartHandshake size={18} /> {t('nav.becomeDonor')}
                 </NavLink>

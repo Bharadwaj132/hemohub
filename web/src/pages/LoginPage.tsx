@@ -21,6 +21,7 @@ import {
   canAccessRoute,
   getDashboardPathForRole,
   inferLoginRoleFromPath,
+  isDonorUser,
   type LoginRole,
 } from '../utils/roles';
 
@@ -49,7 +50,7 @@ const DEMO_PERSONAS: Array<{
 
 export function LoginPage() {
   const { t } = useTranslation();
-  const { setSession } = useAuth();
+  const { user, setSession } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const routeState = (location.state as { from?: string; role?: LoginRole } | null) ?? null;
@@ -258,7 +259,7 @@ export function LoginPage() {
               />
             </div>
 
-            {!isAdminRole && (
+            {!isAdminRole && !isDonorUser(user) && (
               <>
                 <div>
                   <label className="hh-label" htmlFor="login-name">
@@ -303,7 +304,7 @@ export function LoginPage() {
           </form>
         )}
 
-        {!isAdminRole && (
+        {!isAdminRole && !isDonorUser(user) && (
           <div
             style={{
               borderTop: '1px solid #f0f0f2',
