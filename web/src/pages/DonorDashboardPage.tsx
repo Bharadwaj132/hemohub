@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Heart,
+  HeartHandshake,
   QrCode,
   ShieldCheck,
   Star,
@@ -166,14 +167,19 @@ export function DonorDashboardPage() {
 
   if (!user) {
     return (
-      <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
-        <h1 style={{ marginTop: 0 }}>{t('donor.title')}</h1>
-        <p className="hh-muted">
+      <div className="hh-card hh-stack" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
+        <h1 style={{ margin: 0 }}>{t('donor.title')}</h1>
+        <p className="hh-muted" style={{ margin: 0 }}>
           {t('donor.signInGate')}
         </p>
-        <Link to="/login" state={{ from: '/donor', role: 'DONOR' }} className="hh-btn hh-btn-primary">
-          {t('donor.signInBtn')}
-        </Link>
+        <div className="hh-row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <Link to="/login" state={{ from: '/donor', role: 'DONOR' }} className="hh-btn hh-btn-primary">
+            {t('donor.signInBtn')}
+          </Link>
+          <Link to="/register-donor" className="hh-btn hh-btn-secondary">
+            <HeartHandshake size={16} /> {t('donor.registerBtn')}
+          </Link>
+        </div>
       </div>
     );
   }

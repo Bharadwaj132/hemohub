@@ -769,4 +769,16 @@ describe('Hemohub PWA UI', () => {
     expect(respondPayloads[0].url).toContain('/blood-requests/br-emerg/respond');
     expect(respondPayloads[0].body).toEqual({ action: 'SHARE', contactShareConsent: true });
   });
+
+  it('shows Register as donor button on unauthenticated Donor Hub and Mobile OTP Login pages', () => {
+    const donorView = renderAt('/donor');
+    expect(screen.getByRole('link', { name: /Sign In with OTP/i })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: /Register as donor/i })).toHaveAttribute('href', '/register-donor');
+    donorView.unmount();
+
+    renderAt('/login');
+    expect(screen.getByRole('link', { name: /Register as donor/i })).toHaveAttribute('href', '/register-donor');
+    fireEvent.click(screen.getByRole('radio', { name: /Super Admin/i }));
+    expect(screen.queryByRole('link', { name: /Register as donor/i })).not.toBeInTheDocument();
+  });
 });

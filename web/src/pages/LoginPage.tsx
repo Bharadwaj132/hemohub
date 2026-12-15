@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import type { SessionUser } from '../api/types';
 import { useAuth } from '../context/useAuth';
@@ -301,6 +301,28 @@ export function LoginPage() {
               </button>
             </div>
           </form>
+        )}
+
+        {!isAdminRole && (
+          <div
+            style={{
+              borderTop: '1px solid #f0f0f2',
+              paddingTop: 14,
+              marginTop: 2,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
+            }}
+          >
+            <span className="hh-muted" style={{ fontSize: '0.85rem' }}>
+              {t('donor.notRegistered')}
+            </span>
+            <Link to="/register-donor" className="hh-btn hh-btn-sm hh-btn-secondary">
+              <HeartHandshake size={15} /> {t('donor.registerBtn')}
+            </Link>
+          </div>
         )}
       </div>
 
