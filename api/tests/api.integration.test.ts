@@ -55,13 +55,19 @@ describe.skipIf(!runDbTests)('Hemohub API End-to-End Integration', () => {
     }
   });
 
-  it('enforces per-seeker consent unlock, revocation, and chat gating', async () => {
+  it('disables single-donor requests, notifies nearby eligible donors on submit, and unlocks contact only in emergencies with explicit consent', async () => {
     const seekerA = await loginWithDemoPhone('9000000098');
     const seekerB = await loginWithDemoPhone('9000000099');
     const donor = await loginWithDemoPhone('9000000103'); // Kiran Kumar (B+, Ameerpet)
 
-    // Seeker A requests Kiran Kumar's contact
-    const createRes = await request(app)
+    // Ensure donor is available & eligible
+    await query(
+      `UPDATE donor_profiles SET is_available = TRUE, last_donation_date = CURRENT_DATE - INTERVAL '200 days' WHERE user_id = $1`,
+      [donor.userId],
+    );
+
+    // 1. Direct single-donor contact request creation and approval links MUST be disabled (410)
+    const singleDonorRes = await request(app)
       .post('/api/v1/requests')
       .set('Authorization', `Bearer ${seekerA.token}`)
       .send({
@@ -72,42 +78,131 @@ describe.skipIf(!runDbTests)('Hemohub API End-to-End Integration', () => {
         hospitalName: 'NIMS Ameerpet',
         seekerConsentGiven: true,
       });
-    expect(createRes.status).toBe(201);
-    const reqId = createRes.body.id;
+    expect(singleDonorRes.status).toBe(410);
 
-    // Before approval: Seeker A sees donorPhone === null, chat fails 403
-    const sentBefore = await request(app)
-      .get('/api/v1/requests/sent')
-      .set('Authorization', `Bearer ${seekerA.token}`);
-    expect(sentBefore.body.requests[0].donorPhone).toBeNull();
+    const consentLinkRes = await request(app).get('/api/v1/consent/retired-token');
+    expect(consentLinkRes.status).toBe(410);
 
-    const chatBefore = await request(app)
-      .post(`/api/v1/requests/${reqId}/messages`)
+    const today = new Date().toISOString().slice(0, 10);
+
+    // 2. Non-emergency blood request alerts nearby eligible donors, but FORBIDS contact sharing (403)
+    const normalReqRes = await request(app)
+      .post('/api/v1/blood-requests')
       .set('Authorization', `Bearer ${seekerA.token}`)
-      .send({ body: 'Hello?' });
-    expect(chatBefore.status).toBe(403);
+      .send({
+        patientFirstName: 'Harish',
+        patientLastName: 'Verma',
+        attendeeFirstName: 'Asha',
+        attendeeLastName: 'Verma',
+        attendeePhone: '9000000098',
+        bloodGroup: 'B+',
+        component: 'WB',
+        unitsNeeded: 1,
+        requiredDate: today,
+        urgency: 'URGENT',
+        hospitalName: 'NIMS Ameerpet',
+        areaLabel: 'Ameerpet',
+        notes: 'Scheduled surgery support',
+        consentGiven: true,
+      });
+    expect(normalReqRes.status).toBe(201);
+    expect(normalReqRes.body.alerted).toBeGreaterThan(0);
+    const normalReqId = normalReqRes.body.request.id;
 
-    // Donor approves
-    const approveRes = await request(app)
-      .post(`/api/v1/requests/${reqId}/respond`)
+    // Verify Kiran Kumar received a BLOOD_REQUEST_ALERT notification upon submission
+    const kiranNotifs = await query<{ kind: string; title: string }>(
+      `SELECT kind, title FROM notifications WHERE user_id = $1 AND metadata->>'bloodRequestId' = $2`,
+      [donor.userId, normalReqId],
+    );
+    expect(kiranNotifs.rows.some((n) => n.kind === 'BLOOD_REQUEST_ALERT')).toBe(true);
+
+    // Attempt to share contact on non-emergency request -> blocked with 403
+    const nonEmergShare = await request(app)
+      .post(`/api/v1/blood-requests/${normalReqId}/respond`)
       .set('Authorization', `Bearer ${donor.token}`)
-      .send({ action: 'APPROVE' });
-    expect(approveRes.status).toBe(200);
-    expect(approveRes.body.status).toBe('APPROVED');
+      .send({ action: 'SHARE', contactShareConsent: true });
+    expect(nonEmergShare.status).toBe(403);
 
-    // Seeker A now sees unlocked phone AND can chat
-    const sentAfter = await request(app)
-      .get('/api/v1/requests/sent')
+    // Respond PRIVATE on non-emergency request -> tracker & chat mask donor identity and hide phone
+    const nonEmergPriv = await request(app)
+      .post(`/api/v1/blood-requests/${normalReqId}/respond`)
+      .set('Authorization', `Bearer ${donor.token}`)
+      .send({ action: 'PRIVATE' });
+    expect(nonEmergPriv.status).toBe(200);
+    const privChatId = nonEmergPriv.body.contactRequestId;
+
+    const normalTracker = await request(app)
+      .get(`/api/v1/blood-requests/${normalReqId}`)
       .set('Authorization', `Bearer ${seekerA.token}`);
-    expect(sentAfter.body.requests[0].donorPhone).toBe('+919000000103');
+    expect(normalTracker.status).toBe(200);
+    const privEntry = normalTracker.body.acceptedDonors.find((d: { donorId: string }) => d.donorId === donor.userId);
+    expect(privEntry).toBeDefined();
+    expect(privEntry.phone).toBeNull();
+    expect(privEntry.sharesPhone).toBe(false);
+    expect(privEntry.name).not.toBe('Kiran Kumar');
 
-    const chatAfter = await request(app)
-      .post(`/api/v1/requests/${reqId}/messages`)
+    // In-app chat still works for private coordination without leaking donor's real name
+    const donorMsgRes = await request(app)
+      .post(`/api/v1/requests/${privChatId}/messages`)
+      .set('Authorization', `Bearer ${donor.token}`)
+      .send({ body: 'Happy to coordinate via chat.' });
+    expect(donorMsgRes.status).toBe(201);
+    const msgsRes = await request(app)
+      .get(`/api/v1/requests/${privChatId}/messages`)
+      .set('Authorization', `Bearer ${seekerA.token}`);
+    expect(msgsRes.status).toBe(200);
+    expect(msgsRes.body.messages[0].senderName).not.toBe('Kiran Kumar');
+
+    // 3. Emergency (CRITICAL) blood request requires explicit consent to share contact
+    const emergReqRes = await request(app)
+      .post('/api/v1/blood-requests')
       .set('Authorization', `Bearer ${seekerA.token}`)
-      .send({ body: 'On my way to NIMS.' });
-    expect(chatAfter.status).toBe(201);
+      .send({
+        patientFirstName: 'Meena',
+        patientLastName: 'Kumari',
+        attendeeFirstName: 'Asha',
+        attendeeLastName: 'Verma',
+        attendeePhone: '9000000098',
+        bloodGroup: 'B+',
+        component: 'WB',
+        unitsNeeded: 1,
+        requiredDate: today,
+        urgency: 'CRITICAL',
+        hospitalName: 'NIMS Ameerpet Emergency',
+        areaLabel: 'Ameerpet',
+        notes: 'Critical emergency trauma',
+        consentGiven: true,
+      });
+    expect(emergReqRes.status).toBe(201);
+    expect(emergReqRes.body.alerted).toBeGreaterThan(0);
+    const emergReqId = emergReqRes.body.request.id;
 
-    // Seeker B MUST STILL NOT see donor phone
+    // Without explicit contactShareConsent -> 400
+    const missingConsentShare = await request(app)
+      .post(`/api/v1/blood-requests/${emergReqId}/respond`)
+      .set('Authorization', `Bearer ${donor.token}`)
+      .send({ action: 'SHARE' });
+    expect(missingConsentShare.status).toBe(400);
+
+    // With explicit contactShareConsent: true in CRITICAL emergency -> contact unlocked for this requester
+    const consentedShare = await request(app)
+      .post(`/api/v1/blood-requests/${emergReqId}/respond`)
+      .set('Authorization', `Bearer ${donor.token}`)
+      .send({ action: 'SHARE', contactShareConsent: true });
+    expect(consentedShare.status).toBe(200);
+    expect(consentedShare.body.status).toBe('ACCEPTED_SHARE');
+
+    const emergTracker = await request(app)
+      .get(`/api/v1/blood-requests/${emergReqId}`)
+      .set('Authorization', `Bearer ${seekerA.token}`);
+    const sharedEntry = emergTracker.body.acceptedDonors.find((d: { donorId: string }) => d.donorId === donor.userId);
+    expect(sharedEntry).toBeDefined();
+    expect(sharedEntry.sharesPhone).toBe(true);
+    expect(sharedEntry.contactConsented).toBe(true);
+    expect(sharedEntry.phone).toBe('+919000000103');
+    expect(sharedEntry.name).toBe('Kiran Kumar');
+
+    // Seeker B MUST STILL NOT see donor phone in search results
     const searchB = await request(app)
       .get('/api/v1/search?bloodGroup=B%2B&area=Ameerpet')
       .set('Authorization', `Bearer ${seekerB.token}`);
@@ -115,20 +210,20 @@ describe.skipIf(!runDbTests)('Hemohub API End-to-End Integration', () => {
     expect(kiranForB).toBeDefined();
     expect(kiranForB.unlockedPhone).toBeNull();
 
-    // Donor revokes -> phone disappears from Seeker A
-    const revokeRes = await request(app)
-      .post(`/api/v1/requests/${reqId}/respond`)
+    // Donor withdraws emergency share -> contact disappears immediately
+    const withdrawRes = await request(app)
+      .post(`/api/v1/blood-requests/${emergReqId}/respond`)
       .set('Authorization', `Bearer ${donor.token}`)
-      .send({ action: 'REVOKE' });
-    expect(revokeRes.status).toBe(200);
+      .send({ action: 'WITHDRAW' });
+    expect(withdrawRes.status).toBe(200);
 
-    const sentRevoked = await request(app)
-      .get('/api/v1/requests/sent')
+    const trackerAfterWithdraw = await request(app)
+      .get(`/api/v1/blood-requests/${emergReqId}`)
       .set('Authorization', `Bearer ${seekerA.token}`);
-    expect(sentRevoked.body.requests[0].donorPhone).toBeNull();
+    expect(trackerAfterWithdraw.body.counts.accepted).toBe(0);
 
-    // Cleanup synthetic test requests/users
-    await query('DELETE FROM contact_requests WHERE id = $1', [reqId]);
+    await query('DELETE FROM blood_requests WHERE id IN ($1, $2)', [normalReqId, emergReqId]);
+    await query('DELETE FROM users WHERE id IN ($1, $2)', [seekerA.userId, seekerB.userId]);
   });
 
   it('supports multi-org admin RBAC and QR donation pass recording with immediate cooldown', async () => {

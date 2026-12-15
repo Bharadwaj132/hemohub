@@ -29,6 +29,8 @@ export function DonorAlerts({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [consentTargetId, setConsentTargetId] = useState<string | null>(null);
+  const [consentChecked, setConsentChecked] = useState(false);
 
   const alertsQuery = useQuery({
     queryKey: ['donor', 'alerts'],
@@ -37,10 +39,15 @@ export function DonorAlerts({
   });
 
   const respond = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: Action }) =>
-      apiFetch(`/blood-requests/${id}/respond`, { method: 'POST', body: JSON.stringify({ action }) }),
+    mutationFn: ({ id, action, contactShareConsent }: { id: string; action: Action; contactShareConsent?: boolean }) =>
+      apiFetch(`/blood-requests/${id}/respond`, {
+        method: 'POST',
+        body: JSON.stringify({ action, ...(contactShareConsent ? { contactShareConsent } : {}) }),
+      }),
     onSuccess: () => {
       setError(null);
+      setConsentTargetId(null);
+      setConsentChecked(false);
       void queryClient.invalidateQueries({ queryKey: ['donor'] });
       void queryClient.invalidateQueries({ queryKey: ['feed'] });
       void queryClient.invalidateQueries({ queryKey: ['requests'] });
@@ -77,8 +84,11 @@ export function DonorAlerts({
       ) : (
         open.map((a) => {
           const r = a.request;
+          const isEmergency = r.urgency === 'CRITICAL' || r.isSos || Boolean(r.isEmergency);
           const accepted = a.responseStatus === 'ACCEPTED_SHARE' || a.responseStatus === 'ACCEPTED_PRIVATE';
+          const shared = a.responseStatus === 'ACCEPTED_SHARE' && isEmergency;
           const remaining = Math.max(1, r.unitsNeeded - r.unitsFulfilled);
+          const askingConsent = consentTargetId === r.id;
           return (
             <div key={a.responseId} className={`hh-request-card ${r.isSos ? 'is-sos' : ''}`}>
               <div className="hh-row" style={{ alignItems: 'flex-start', gap: 14 }}>
@@ -102,9 +112,9 @@ export function DonorAlerts({
               {accepted ? (
                 <div className="hh-stack" style={{ gap: 8 }}>
                   <div className="hh-alert hh-alert-success" style={{ padding: '8px 12px' }}>
-                    {a.responseStatus === 'ACCEPTED_SHARE' ? <Phone size={15} /> : <Lock size={15} />}
+                    {shared ? <Phone size={15} /> : <Lock size={15} />}
                     <span>
-                      {a.responseStatus === 'ACCEPTED_SHARE'
+                      {shared
                         ? t('donorAlerts.acceptedShare')
                         : t('donorAlerts.acceptedPrivate')}
                     </span>
@@ -139,32 +149,96 @@ export function DonorAlerts({
                     <ReportBlock userId={r.requesterId} bloodRequestId={r.id} label={t('donorAlerts.requesterLabel')} />
                   </div>
                 </div>
+              ) : isEmergency ? (
+                askingConsent ? (
+                  <div className="hh-card-tinted hh-stack" style={{ gap: 10 }}>
+                    <label className="hh-row" style={{ alignItems: 'flex-start', cursor: 'pointer', fontSize: '0.88rem' }}>
+                      <input
+                        type="checkbox"
+                        checked={consentChecked}
+                        onChange={(e) => setConsentChecked(e.target.checked)}
+                      />
+                      <span>{t('donorAlerts.explicitConsentCheckbox')}</span>
+                    </label>
+                    <div className="hh-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="hh-btn hh-btn-sm hh-btn-primary"
+                        disabled={!consentChecked || respond.isPending}
+                        onClick={() => respond.mutate({ id: r.id, action: 'SHARE', contactShareConsent: true })}
+                      >
+                        <Phone size={14} /> {t('donorAlerts.confirmShareBtn')}
+                      </button>
+                      <button
+                        type="button"
+                        className="hh-btn hh-btn-sm hh-btn-secondary"
+                        disabled={respond.isPending}
+                        onClick={() => {
+                          setConsentTargetId(null);
+                          setConsentChecked(false);
+                        }}
+                      >
+                        {t('common.back')}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="hh-answer-grid">
+                    <button
+                      type="button"
+                      className="hh-btn hh-btn-primary"
+                      disabled={respond.isPending}
+                      onClick={() => {
+                        setConsentTargetId(r.id);
+                        setConsentChecked(false);
+                      }}
+                    >
+                      <Phone size={15} /> {t('donorAlerts.shareNumberBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      className="hh-btn hh-btn-secondary"
+                      disabled={respond.isPending}
+                      onClick={() => respond.mutate({ id: r.id, action: 'PRIVATE' })}
+                    >
+                      <Lock size={15} /> {t('donorAlerts.keepPrivateBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      className="hh-btn hh-btn-secondary"
+                      disabled={respond.isPending}
+                      onClick={() => respond.mutate({ id: r.id, action: 'DECLINE' })}
+                    >
+                      <X size={15} /> {t('donorAlerts.cantDonateBtn')}
+                    </button>
+                  </div>
+                )
               ) : (
-                <div className="hh-answer-grid">
-                  <button
-                    type="button"
-                    className="hh-btn hh-btn-primary"
-                    disabled={respond.isPending}
-                    onClick={() => respond.mutate({ id: r.id, action: 'SHARE' })}
-                  >
-                    <Phone size={15} /> {t('donorAlerts.shareNumberBtn')}
-                  </button>
-                  <button
-                    type="button"
-                    className="hh-btn hh-btn-secondary"
-                    disabled={respond.isPending}
-                    onClick={() => respond.mutate({ id: r.id, action: 'PRIVATE' })}
-                  >
-                    <Lock size={15} /> {t('donorAlerts.keepPrivateBtn')}
-                  </button>
-                  <button
-                    type="button"
-                    className="hh-btn hh-btn-secondary"
-                    disabled={respond.isPending}
-                    onClick={() => respond.mutate({ id: r.id, action: 'DECLINE' })}
-                  >
-                    <X size={15} /> {t('donorAlerts.cantDonateBtn')}
-                  </button>
+                <div className="hh-stack" style={{ gap: 8 }}>
+                  <div className="hh-alert hh-alert-info" style={{ padding: '6px 10px', fontSize: '0.82rem' }}>
+                    <Lock size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>{t('donorAlerts.nonEmergencyPrivacyNote')}</span>
+                  </div>
+                  <div className="hh-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="hh-btn hh-btn-primary"
+                      style={{ flex: '1 1 180px' }}
+                      disabled={respond.isPending}
+                      onClick={() => respond.mutate({ id: r.id, action: 'PRIVATE' })}
+                    >
+                      <Lock size={15} /> {t('donorAlerts.keepPrivateBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      className="hh-btn hh-btn-secondary"
+                      style={{ flex: '1 1 130px' }}
+                      disabled={respond.isPending}
+                      onClick={() => respond.mutate({ id: r.id, action: 'DECLINE' })}
+                    >
+                      <X size={15} /> {t('donorAlerts.cantDonateBtn')}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

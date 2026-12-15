@@ -1,12 +1,13 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-/** Auto-playing slider: advances every `intervalMs` (default 6 s), pauses on hover/focus. */
+/** Auto-playing slider: advances every `intervalMs` (default 6 s), pauses on hover/focus, supports touch swipe. */
 export function HeroSlider({ slides, intervalMs = 6000 }: { slides: ReactNode[]; intervalMs?: number }) {
   const { t } = useTranslation();
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const touchStartX = useRef<number | null>(null);
   const count = slides.length;
 
   const go = useCallback((next: number) => setIndex((next + count) % count), [count]);
@@ -25,6 +26,17 @@ export function HeroSlider({ slides, intervalMs = 6000 }: { slides: ReactNode[];
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
+      onTouchStart={(e) => {
+        touchStartX.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        if (touchStartX.current === null) return;
+        const delta = (e.changedTouches[0]?.clientX ?? touchStartX.current) - touchStartX.current;
+        touchStartX.current = null;
+        if (Math.abs(delta) > 40) {
+          go(delta < 0 ? index + 1 : index - 1);
+        }
+      }}
     >
       <div className="hh-slider-track" style={{ transform: `translateX(-${index * 100}%)` }}>
         {slides.map((slide, i) => (

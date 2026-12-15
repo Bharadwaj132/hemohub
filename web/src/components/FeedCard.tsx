@@ -14,15 +14,23 @@ export function FeedCard({ item, signedIn, isDonor }: { item: FeedItem; signedIn
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [choosing, setChoosing] = useState(false);
+  const [confirmingShare, setConfirmingShare] = useState(false);
+  const [consentChecked, setConsentChecked] = useState(false);
   const respond = useMutation({
-    mutationFn: (action: 'SHARE' | 'PRIVATE') =>
-      apiFetch(`/blood-requests/${item.id}/respond`, { method: 'POST', body: JSON.stringify({ action }) }),
+    mutationFn: ({ action, contactShareConsent }: { action: 'SHARE' | 'PRIVATE'; contactShareConsent?: boolean }) =>
+      apiFetch(`/blood-requests/${item.id}/respond`, {
+        method: 'POST',
+        body: JSON.stringify({ action, ...(contactShareConsent ? { contactShareConsent } : {}) }),
+      }),
     onSuccess: () => {
       setChoosing(false);
+      setConfirmingShare(false);
+      setConsentChecked(false);
       void queryClient.invalidateQueries({ queryKey: ['feed'] });
       void queryClient.invalidateQueries({ queryKey: ['donor'] });
     },
   });
+  const isEmergency = item.urgency === 'CRITICAL' || item.isSos;
   const left = Math.max(1, item.unitsNeeded - item.unitsFulfilled);
   const accepted = item.myStatus === 'ACCEPTED_SHARE' || item.myStatus === 'ACCEPTED_PRIVATE';
   const compLabel = translateComponent(item.component, t);
@@ -90,14 +98,75 @@ export function FeedCard({ item, signedIn, isDonor }: { item: FeedItem; signedIn
         ) : item.canHelp === false ? (
           <span className="hh-muted" style={{ fontSize: '0.78rem' }}>{t('feedCard.notYourGroup')}</span>
         ) : choosing ? (
-          <div className="hh-row" style={{ flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
-            <button type="button" className="hh-btn hh-btn-sm hh-btn-primary" disabled={respond.isPending} onClick={() => respond.mutate('SHARE')}>
-              <Phone size={14} /> {t('feedCard.shareNumber')}
-            </button>
-            <button type="button" className="hh-btn hh-btn-sm hh-btn-secondary" disabled={respond.isPending} onClick={() => respond.mutate('PRIVATE')}>
-              <Lock size={14} /> {t('feedCard.chatOnly')}
-            </button>
-          </div>
+          isEmergency ? (
+            confirmingShare ? (
+              <div className="hh-stack" style={{ gap: 8, width: '100%' }}>
+                <label className="hh-row" style={{ alignItems: 'flex-start', cursor: 'pointer', fontSize: '0.82rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={consentChecked}
+                    onChange={(e) => setConsentChecked(e.target.checked)}
+                  />
+                  <span>{t('donorAlerts.explicitConsentCheckbox')}</span>
+                </label>
+                <div className="hh-row" style={{ flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className="hh-btn hh-btn-sm hh-btn-primary"
+                    disabled={!consentChecked || respond.isPending}
+                    onClick={() => respond.mutate({ action: 'SHARE', contactShareConsent: true })}
+                  >
+                    <Phone size={14} /> {t('donorAlerts.confirmShareBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    className="hh-btn hh-btn-sm hh-btn-secondary"
+                    disabled={respond.isPending}
+                    onClick={() => {
+                      setConfirmingShare(false);
+                      setConsentChecked(false);
+                    }}
+                  >
+                    {t('common.back')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="hh-row" style={{ flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="hh-btn hh-btn-sm hh-btn-primary"
+                  disabled={respond.isPending}
+                  onClick={() => {
+                    setConfirmingShare(true);
+                    setConsentChecked(false);
+                  }}
+                >
+                  <Phone size={14} /> {t('feedCard.shareNumber')}
+                </button>
+                <button
+                  type="button"
+                  className="hh-btn hh-btn-sm hh-btn-secondary"
+                  disabled={respond.isPending}
+                  onClick={() => respond.mutate({ action: 'PRIVATE' })}
+                >
+                  <Lock size={14} /> {t('feedCard.chatOnly')}
+                </button>
+              </div>
+            )
+          ) : (
+            <div className="hh-row" style={{ flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
+              <span className="hh-muted" style={{ fontSize: '0.78rem' }}>{t('feedCard.nonEmergencyPrivateOnly')}</span>
+              <button
+                type="button"
+                className="hh-btn hh-btn-sm hh-btn-primary"
+                disabled={respond.isPending}
+                onClick={() => respond.mutate({ action: 'PRIVATE' })}
+              >
+                <Lock size={14} /> {t('feedCard.chatOnly')}
+              </button>
+            </div>
+          )
         ) : (
           <button
             type="button"

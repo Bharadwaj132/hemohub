@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import {
   BLOOD_GROUPS,
@@ -28,18 +28,22 @@ export function NewRequestPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [urlParams] = useSearchParams();
+  const initialGroupParam = urlParams.get('bloodGroup') as BloodGroup | null;
+  const initialGroup = initialGroupParam && BLOOD_GROUPS.includes(initialGroupParam) ? initialGroupParam : '';
+  const initialArea = urlParams.get('area') || '';
 
   const [patientFirst, setPatientFirst] = useState('');
   const [patientLast, setPatientLast] = useState('');
   const [attendeeFirst, setAttendeeFirst] = useState('');
   const [attendeeLast, setAttendeeLast] = useState('');
   const [mobile, setMobile] = useState('');
-  const [bloodGroup, setBloodGroup] = useState<BloodGroup | ''>('');
+  const [bloodGroup, setBloodGroup] = useState<BloodGroup | ''>(initialGroup);
   const [requestType, setRequestType] = useState<BloodComponent | ''>('');
   const [quantity, setQuantity] = useState('');
   const [requiredDate, setRequiredDate] = useState('');
   const [hospital, setHospital] = useState('');
-  const [area, setArea] = useState('');
+  const [area, setArea] = useState(initialArea);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | undefined>();
   const [notes, setNotes] = useState('');
   const [critical, setCritical] = useState(false);
@@ -200,10 +204,15 @@ export function NewRequestPage() {
           </div>
         </div>
 
-        <label className="hh-check">
-          <input type="checkbox" checked={critical} onChange={(e) => setCritical(e.target.checked)} />
-          {t('requestForm.criticalCheck')}
-        </label>
+        <div className="hh-stack" style={{ gap: 4 }}>
+          <label className="hh-check">
+            <input type="checkbox" checked={critical} onChange={(e) => setCritical(e.target.checked)} />
+            {t('requestForm.criticalCheck')}
+          </label>
+          <small className="hh-muted" style={{ paddingLeft: 24 }}>
+            {t('requestForm.criticalContactHint')}
+          </small>
+        </div>
         <label className="hh-check">
           <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
           <span>

@@ -4,13 +4,12 @@ import {
   CheckCircle2,
   Clock,
   Heart,
-  MessageCircle,
+  HeartHandshake,
   QrCode,
   ShieldCheck,
   Star,
   ToggleLeft,
   ToggleRight,
-  XCircle,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
@@ -21,7 +20,6 @@ import {
   BLOOD_GROUPS,
   type BloodGroup,
   type DonorProfile,
-  type ReceivedContactRequest,
   type ResolvedLocation,
 } from '../api/types';
 import { AreaSearchInput } from '../components/AreaSearchInput';
@@ -34,7 +32,6 @@ import {
   translateComponent,
   translateStatus,
   translateTier,
-  translateUrgency,
 } from '../i18n/format';
 import { getDefaultDashboardForUser, isDonorUser } from '../utils/roles';
 
@@ -73,13 +70,6 @@ export function DonorDashboardPage() {
         }>;
       }>('/donor/history'),
     enabled: hasDonorAccess,
-  });
-
-  const receivedQuery = useQuery({
-    queryKey: ['requests', 'received'],
-    queryFn: () => apiFetch<{ requests: ReceivedContactRequest[] }>('/requests/received'),
-    enabled: hasDonorAccess,
-    refetchInterval: 8000,
   });
 
   const [bloodGroup, setBloodGroup] = useState<BloodGroup>('O+');
@@ -158,18 +148,6 @@ export function DonorDashboardPage() {
     },
   });
 
-  const respondMutation = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'APPROVE' | 'REJECT' | 'REVOKE' }) =>
-      apiFetch(`/requests/${id}/respond`, {
-        method: 'POST',
-        body: JSON.stringify({ action }),
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['requests'] });
-      void queryClient.invalidateQueries({ queryKey: ['search'] });
-    },
-  });
-
   const createQrPass = async (contactRequestId?: string) => {
     setPassError(null);
     try {
@@ -189,14 +167,19 @@ export function DonorDashboardPage() {
 
   if (!user) {
     return (
-      <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
-        <h1 style={{ marginTop: 0 }}>{t('donor.title')}</h1>
-        <p className="hh-muted">
+      <div className="hh-card hh-stack" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
+        <h1 style={{ margin: 0 }}>{t('donor.title')}</h1>
+        <p className="hh-muted" style={{ margin: 0 }}>
           {t('donor.signInGate')}
         </p>
-        <Link to="/login" state={{ from: '/donor', role: 'DONOR' }} className="hh-btn hh-btn-primary">
-          {t('donor.signInBtn')}
-        </Link>
+        <div className="hh-row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <Link to="/login" state={{ from: '/donor', role: 'DONOR' }} className="hh-btn hh-btn-primary">
+            {t('donor.signInBtn')}
+          </Link>
+          <Link to="/register-donor" className="hh-btn hh-btn-secondary">
+            <HeartHandshake size={16} /> {t('donor.registerBtn')}
+          </Link>
+        </div>
       </div>
     );
   }
@@ -280,7 +263,7 @@ export function DonorDashboardPage() {
         </div>
       )}
 
-      <div className="hh-grid-3">
+      <div className="hh-stats-grid">
         <div className="hh-card-tinted">
           <div className="hh-row" style={{ marginBottom: 4 }}>
             <Award size={18} color="var(--hh-primary)" />
@@ -324,128 +307,43 @@ export function DonorDashboardPage() {
         />
       )}
 
-      <div className="hh-grid-2" style={{ alignItems: 'start' }}>
-        <section className="hh-card hh-stack">
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('donor.pendingRequestsTitle')}</h2>
-          {(receivedQuery.data?.requests?.length ?? 0) === 0 ? (
-            <p className="hh-muted" style={{ margin: 0 }}>
-              {t('donor.noIncomingRequests')}
-            </p>
-          ) : (
-            receivedQuery.data!.requests.map((r) => (
-              <div key={r.id} className="hh-card-tinted hh-stack" style={{ gap: 8 }}>
-                <div className="hh-between">
-                  <div className="hh-row">
-                    <span className="hh-blood-pill">{r.bloodGroup}</span>
-                    <div>
-                      <strong>{r.seekerName}</strong>
-                      <div className="hh-muted" style={{ fontSize: '0.84rem' }}>
-                        {r.hospitalName} · {t('common.unitCount', { count: r.unitsNeeded })} ·{' '}
-                        {translateUrgency(r.urgency, undefined, t)}
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    className={`hh-badge ${
-                      r.status === 'APPROVED' || r.status === 'COMPLETED'
-                        ? 'hh-badge-success'
-                        : r.status === 'PENDING'
-                          ? 'hh-badge-warning'
-                          : 'hh-badge-neutral'
-                    }`}
-                  >
-                    {translateStatus(r.status, t)}
-                  </span>
-                </div>
+      <section className="hh-card hh-stack" id="qr-pass">
+        <div className="hh-between">
+          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('donor.qrPassTitle')}</h2>
+          <button
+            type="button"
+            className="hh-btn hh-btn-sm hh-btn-primary"
+            onClick={() => void createQrPass()}
+          >
+            <QrCode size={15} /> {t('donor.generatePass')}
+          </button>
+        </div>
+        <p className="hh-muted" style={{ margin: 0, fontSize: '0.88rem' }}>
+          {t('donor.qrDescription')}
+        </p>
 
-                {r.notes && <div style={{ fontSize: '0.88rem' }}>{r.notes}</div>}
-                <div className="hh-muted" style={{ fontSize: '0.84rem' }}>
-                  {t('donor.seekerContactPrefix')} <strong>{r.seekerPhone}</strong>
-                </div>
+        {passError && <div className="hh-alert hh-alert-danger">{passError}</div>}
 
-                <div className="hh-row" style={{ flexWrap: 'wrap' }}>
-                  {r.status === 'PENDING' && (
-                    <>
-                      <button
-                        type="button"
-                        className="hh-btn hh-btn-sm hh-btn-success"
-                        onClick={() => respondMutation.mutate({ id: r.id, action: 'APPROVE' })}
-                      >
-                        <CheckCircle2 size={14} /> {t('donor.approve')}
-                      </button>
-                      <button
-                        type="button"
-                        className="hh-btn hh-btn-sm hh-btn-danger-outline"
-                        onClick={() => respondMutation.mutate({ id: r.id, action: 'REJECT' })}
-                      >
-                        <XCircle size={14} /> {t('donor.decline')}
-                      </button>
-                    </>
-                  )}
-                  {r.status === 'APPROVED' && (
-                    <>
-                      <button
-                        type="button"
-                        className="hh-btn hh-btn-sm hh-btn-primary"
-                        onClick={() =>
-                          setActiveChat({ id: r.id, title: `${r.seekerName} · ${r.hospitalName}` })
-                        }
-                      >
-                        <MessageCircle size={14} /> {t('donor.chatBtn')}
-                      </button>
-                      <button
-                        type="button"
-                        className="hh-btn hh-btn-sm hh-btn-danger-outline"
-                        onClick={() => respondMutation.mutate({ id: r.id, action: 'REVOKE' })}
-                      >
-                        {t('donor.revoke')}
-                      </button>
-                    </>
-                  )}
-                </div>
+        {qrPass && (
+          <div className="hh-card-tinted hh-stack" style={{ alignItems: 'center', textAlign: 'center' }}>
+            <img
+              src={qrPass.dataUrl}
+              alt={t('donor.qrAlt')}
+              style={{ width: 'min(180px, 100%)', height: 'auto', aspectRatio: '1 / 1', borderRadius: 10, background: '#fff', padding: 6 }}
+            />
+            <div>
+              <div className="hh-muted" style={{ fontSize: '0.82rem' }}>
+                {t('donor.staffCodeLabel')}
               </div>
-            ))
-          )}
-        </section>
-
-        <section className="hh-card hh-stack" id="qr-pass">
-          <div className="hh-between">
-            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('donor.qrPassTitle')}</h2>
-            <button
-              type="button"
-              className="hh-btn hh-btn-sm hh-btn-primary"
-              onClick={() => void createQrPass()}
-            >
-              <QrCode size={15} /> {t('donor.generatePass')}
-            </button>
-          </div>
-          <p className="hh-muted" style={{ margin: 0, fontSize: '0.88rem' }}>
-            {t('donor.qrDescription')}
-          </p>
-
-          {passError && <div className="hh-alert hh-alert-danger">{passError}</div>}
-
-          {qrPass && (
-            <div className="hh-card-tinted hh-stack" style={{ alignItems: 'center', textAlign: 'center' }}>
-              <img
-                src={qrPass.dataUrl}
-                alt={t('donor.qrAlt')}
-                style={{ width: 180, height: 180, borderRadius: 10, background: '#fff', padding: 6 }}
-              />
-              <div>
-                <div className="hh-muted" style={{ fontSize: '0.82rem' }}>
-                  {t('donor.staffCodeLabel')}
-                </div>
-                <strong style={{ fontSize: '1.5rem', letterSpacing: 4 }}>{qrPass.shortCode}</strong>
-              </div>
-              <div className="hh-muted" style={{ fontSize: '0.78rem' }}>
-                {t('donor.tokenLabel')} <code>{qrPass.token}</code> ·{' '}
-                {t('donor.validUntil', { time: new Date(qrPass.expiresAt).toLocaleTimeString(locale) })}
-              </div>
+              <strong style={{ fontSize: '1.5rem', letterSpacing: 4 }}>{qrPass.shortCode}</strong>
             </div>
-          )}
-        </section>
-      </div>
+            <div className="hh-muted" style={{ fontSize: '0.78rem' }}>
+              {t('donor.tokenLabel')} <code>{qrPass.token}</code> ·{' '}
+              {t('donor.validUntil', { time: new Date(qrPass.expiresAt).toLocaleTimeString(locale) })}
+            </div>
+          </div>
+        )}
+      </section>
 
       <section className="hh-card hh-stack">
         <div className="hh-row">

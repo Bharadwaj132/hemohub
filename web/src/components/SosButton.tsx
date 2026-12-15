@@ -97,13 +97,13 @@ export function SosButton({ variant = 'tile' }: { variant?: 'tile' | 'compact' |
 
             <div>
               <span className="hh-label">{t('sos.bloodGroupLabel')}</span>
-              <div className="hh-chips">
+              <div className="hh-sos-groups">
                 {BLOOD_GROUPS.map((g) => (
                   <button
                     key={g}
                     type="button"
                     className={`hh-chip ${bloodGroup === g ? 'selected' : ''}`}
-                    style={{ minWidth: 52, justifyContent: 'center' }}
+                    style={{ justifyContent: 'center' }}
                     onClick={() => setBloodGroup(g)}
                   >
                     {g}

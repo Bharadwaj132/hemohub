@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateDonorEligibility, isAgeEligible, restDaysFor } from '../src/services/cooldown';
-import { maxAllowedWave, WAVE_RADII_KM } from '../src/services/matching';
+import { isEmergencyRequest, maxAllowedWave, WAVE_RADII_KM } from '../src/services/matching';
 import { detectFlags } from '../src/services/safety';
 
 describe('Blood request rules', () => {
@@ -33,5 +33,13 @@ describe('Blood request rules', () => {
     expect(maxAllowedWave({ is_verified: true, is_sos: false, flagged: true })).toBe(4);
     expect(maxAllowedWave({ is_verified: false, is_sos: true, flagged: false })).toBe(4);
     expect(maxAllowedWave({ is_verified: false, is_sos: true, flagged: true })).toBe(0);
+  });
+
+  it('classifies only CRITICAL or SOS requests as emergency situations', () => {
+    expect(isEmergencyRequest({ urgency: 'NORMAL', is_sos: false })).toBe(false);
+    expect(isEmergencyRequest({ urgency: 'URGENT', is_sos: false })).toBe(false);
+    expect(isEmergencyRequest({ urgency: 'CRITICAL', is_sos: false })).toBe(true);
+    expect(isEmergencyRequest({ urgency: 'URGENT', is_sos: true })).toBe(true);
+    expect(isEmergencyRequest({ urgency: 'CRITICAL', isSos: false })).toBe(true);
   });
 });

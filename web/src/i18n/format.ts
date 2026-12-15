@@ -159,6 +159,9 @@ const API_ERROR_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/90-day|cooldown/i, 'errors.inCooldown'],
   [/register as a donor first/i, 'errors.notRegisteredDonor'],
   [/not found/i, 'errors.requestNotFound'],
+  [/single-donor.*removed|retired/i, 'errors.singleDonorRemoved'],
+  [/critical or sos emergency/i, 'errors.emergencyOnlyShare'],
+  [/explicit consent is required/i, 'errors.consentRequired'],
 ];
 
 /**

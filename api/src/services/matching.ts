@@ -52,6 +52,12 @@ export async function loadRequest(id: string): Promise<BloodRequestRow | null> {
   return res.rows[0] ?? null;
 }
 
+export function isEmergencyRequest(
+  r: { urgency: string; is_sos?: boolean; isSos?: boolean },
+): boolean {
+  return r.urgency === 'CRITICAL' || Boolean(r.is_sos ?? r.isSos);
+}
+
 /**
  * Requests widen 3 → 5 → 10 → 20 → 40 km (the requester's mobile is OTP-verified).
  * Requests flagged for money or phone numbers stay with the nearest donors until a blood centre verifies them.
@@ -61,7 +67,7 @@ export function maxAllowedWave(r: Pick<BloodRequestRow, 'is_verified' | 'is_sos'
   return r.flagged ? 0 : MAX_WAVE;
 }
 
-export function canExpand(r: BloodRequestRow): boolean {
+export function canExpand(r: Pick<BloodRequestRow, 'status' | 'wave' | 'is_verified' | 'is_sos' | 'flagged'>): boolean {
   return r.status === 'OPEN' && r.wave < maxAllowedWave(r);
 }
 
@@ -83,7 +89,9 @@ async function findCandidates(r: BloodRequestRow, radiusKm: number): Promise<(Ca
   const res = await query<Candidate>(
     `SELECT dp.user_id, u.phone, dp.blood_group, dp.lat, dp.lng, dp.last_donation_date, dp.birth_year, dp.sex,
             (SELECT COUNT(*)::int FROM blood_request_responses x
+              JOIN blood_requests br ON br.id = x.request_id
               WHERE x.donor_id = dp.user_id AND x.self_initiated = FALSE
+                AND br.status <> 'CANCELLED'
                 AND x.created_at > NOW() - INTERVAL '7 days') AS alerts_this_week
      FROM donor_profiles dp
      JOIN users u ON u.id = dp.user_id
@@ -102,7 +110,6 @@ async function findCandidates(r: BloodRequestRow, radiusKm: number): Promise<(Ca
   return res.rows
     .map((c) => ({ ...c, distanceKm: haversineKm(r.lat, r.lng, c.lat, c.lng) }))
     .filter((c) => c.distanceKm <= radiusKm)
-    .filter((c) => c.alerts_this_week < WEEKLY_ALERT_CAP)
     .filter((c) => isAgeEligible(c.birth_year))
     .filter((c) => evaluateDonorEligibility(c.last_donation_date, new Date(), restDaysFor(c.sex)).isEligible)
     .sort((a, b) => a.distanceKm - b.distanceKm)
@@ -119,12 +126,13 @@ export async function alertDonorsUpToWave(r: BloodRequestRow, wave: number): Pro
   const radius = WAVE_RADII_KM[Math.min(wave, MAX_WAVE)];
   const candidates = await findCandidates(r, radius);
   const unitsLeft = Math.max(1, r.units_needed - r.units_fulfilled);
+  const emergency = isEmergencyRequest(r);
   const label = r.is_sos ? 'SOS' : r.urgency;
 
   for (const c of candidates) {
     const inserted = await query<{ id: string }>(
-      `INSERT INTO blood_request_responses (request_id, donor_id, wave, distance_km, status)
-       VALUES ($1, $2, $3, $4, 'ALERTED')
+      `INSERT INTO blood_request_responses (request_id, donor_id, wave, distance_km, status, contact_share_consent)
+       VALUES ($1, $2, $3, $4, 'ALERTED', FALSE)
        ON CONFLICT (request_id, donor_id) DO NOTHING
        RETURNING id`,
       [r.id, c.user_id, waveForDistance(c.distanceKm), c.distanceKm],
@@ -133,12 +141,16 @@ export async function alertDonorsUpToWave(r: BloodRequestRow, wave: number): Pro
     await dispatchNotification({
       userId: c.user_id,
       recipientPhone: c.phone,
-      channels: ['IN_APP', 'SMS_SIM'],
+      channels: ['IN_APP', 'SMS_SIM', 'WHATSAPP_SIM'],
       kind: 'BLOOD_REQUEST_ALERT',
-      title: `${label}: ${r.blood_group} blood needed ${c.distanceKm} km away`,
-      body: `${unitsLeft} unit(s) at ${r.hospital_name}. Open Hemohub to answer: share number, keep private, or can't donate.`,
+      title: emergency
+        ? `${label}: ${r.blood_group} emergency blood needed ${c.distanceKm} km away`
+        : `${r.blood_group} blood needed ${c.distanceKm} km away`,
+      body: emergency
+        ? `${unitsLeft} unit(s) at ${r.hospital_name}. Open Hemohub (/donor) to respond via private chat or optional consented contact share.`
+        : `${unitsLeft} unit(s) at ${r.hospital_name}. Open Hemohub (/donor) to accept via private chat or decline (contact stays private).`,
       actionUrl: '/donor',
-      metadata: { bloodRequestId: r.id, bloodGroup: r.blood_group },
+      metadata: { bloodRequestId: r.id, bloodGroup: r.blood_group, emergency },
     });
   }
   return candidates.length;
@@ -150,6 +162,47 @@ export async function expandWave(r: BloodRequestRow, targetWave?: number): Promi
   await query(`UPDATE blood_requests SET wave = $1, last_wave_at = NOW(), updated_at = NOW() WHERE id = $2`, [next, r.id]);
   const alerted = await alertDonorsUpToWave({ ...r, wave: next }, next);
   return { wave: next, alerted };
+}
+
+/**
+ * Alerts nearby eligible donors as soon as a blood request is submitted.
+ * Automatically expands waves when no donors exist within 3 km (or wider for critical emergencies),
+ * while respecting the anti-broker hold when unverified and flagged.
+ */
+export async function notifyNearbyEligibleDonorsOnSubmit(
+  r: BloodRequestRow,
+): Promise<{ alerted: number; wave: number; centresAlerted: number }> {
+  const emergency = isEmergencyRequest(r);
+  let wave = r.wave;
+  let alerted = await alertDonorsUpToWave(r, wave);
+  const allowed = maxAllowedWave(r);
+
+  if (emergency && allowed > wave) {
+    // Critical/emergency requests alert at least a 10 km circle (wave 2) immediately and widen until needs can be met.
+    const minEmergencyWave = Math.min(2, allowed);
+    if (wave < minEmergencyWave) {
+      const step = await expandWave({ ...r, wave }, minEmergencyWave);
+      wave = step.wave;
+      alerted += step.alerted;
+    }
+    while (alerted < r.units_needed && wave < allowed) {
+      const step = await expandWave({ ...r, wave });
+      if (step.wave === wave) break;
+      wave = step.wave;
+      alerted += step.alerted;
+    }
+  } else {
+    // Non-emergency requests start at 3 km and immediately step wider if 0 eligible donors live inside 3 km.
+    while (alerted === 0 && wave < allowed) {
+      const step = await expandWave({ ...r, wave });
+      if (step.wave === wave) break;
+      wave = step.wave;
+      alerted += step.alerted;
+    }
+  }
+
+  const centresAlerted = emergency ? await alertNearbyCentres(r) : 0;
+  return { alerted, wave, centresAlerted };
 }
 
 /** Blood centres with compatible stock, nearest first, showing when each figure last changed. */

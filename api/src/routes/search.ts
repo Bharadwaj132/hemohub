@@ -236,11 +236,10 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
       .filter((org) => org.distanceKm <= radiusKm && (!bloodGroup || org.matchingUnits > 0))
       .sort((a, b) => a.distanceKm - b.distanceKm || b.exactUnits - a.exactUnits);
 
-    // 2. Fetch Eligible Individual Donors (Strictly exclude last 90/120-day cooldown + hide phone numbers)
+    // 2. Fetch Eligible Individual Donors (Strictly exclude 90/120-day cooldown + never select/expose phone numbers)
     const donorRows = await query<{
       user_id: string;
       full_name: string;
-      phone: string;
       blood_group: BloodGroup;
       locality: string;
       city: string;
@@ -256,7 +255,6 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
       `SELECT
          dp.user_id,
          u.full_name,
-         u.phone,
          dp.blood_group,
          dp.locality,
          dp.city,
@@ -277,36 +275,14 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
       [compatibleGroups],
     );
 
-    // If seeker is logged in, fetch their specific contact requests so ONLY approved contacts unlock
-    const requestByDonor = new Map<
-      string,
-      { id: string; status: string }
-    >();
-    if (req.user) {
-      const reqRows = await query<{ id: string; donor_id: string; status: string }>(
-        `SELECT id, donor_id, status
-         FROM contact_requests
-         WHERE seeker_id = $1
-         ORDER BY created_at DESC`,
-        [req.user.id],
-      );
-      for (const r of reqRows.rows) {
-        if (!requestByDonor.has(r.donor_id)) {
-          requestByDonor.set(r.donor_id, { id: r.id, status: r.status });
-        }
-      }
-    }
-
     const donors = donorRows.rows
       .filter((d) => d.user_id !== req.user?.id)
       .filter((d) => evaluateDonorEligibility(d.last_donation_date, new Date(), restDaysFor(d.sex)).isEligible)
       .map((d) => {
         const distanceKm = haversineKm(origin.lat, origin.lng, d.lat, d.lng);
-        const existingReq = requestByDonor.get(d.user_id);
-        const isApproved = existingReq?.status === 'APPROVED' || existingReq?.status === 'COMPLETED';
         const tier = computeStarTier(d.donation_count);
 
-        // PRIVACY ENFORCEMENT: Never leak phone or full name unless THIS seeker has an APPROVED consent
+        // PRIVACY ENFORCEMENT: Single-donor requests are disabled; contact stays protected in search.
         return {
           id: d.user_id,
           alias: maskDonorAlias(d.user_id, d.full_name),
@@ -321,10 +297,10 @@ searchRouter.get('/search', optionalAuth, async (req, res, next) => {
           donationCount: d.donation_count,
           starsCount: d.stars_count,
           tier: tier.tier,
-          contactStatus: existingReq?.status ?? 'HIDDEN',
-          contactRequestId: existingReq?.id ?? null,
-          unlockedPhone: isApproved ? d.phone : null,
-          unlockedName: isApproved ? d.full_name || 'Verified Donor' : null,
+          contactStatus: 'PROTECTED' as const,
+          contactRequestId: null,
+          unlockedPhone: null,
+          unlockedName: null,
         };
       })
       .filter((d) => d.distanceKm <= radiusKm)
