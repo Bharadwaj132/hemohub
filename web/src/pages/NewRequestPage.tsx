@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import {
   BLOOD_GROUPS,
@@ -16,13 +16,9 @@ import { PhoneMapArt } from '../components/Illustrations';
 import { OtpPhoneField } from '../components/OtpPhoneField';
 import { useAuth } from '../context/useAuth';
 import { translateApiError, translateComponent } from '../i18n/format';
+import { hasFlaggedText, todayIso } from '../utils/requestHelpers';
 
 const REQUEST_TYPE_VALUES: BloodComponent[] = ['WB', 'PRBC', 'PLATELETS', 'FFP'];
-
-const MONEY_HINT = /₹|\brs\.?\s*\d|\brupees?\b|\bmoney\b|\bcash\b|\bpay(ment|ing|ed)?\b|\bpaid\b|\bupi\b|\bpaytm\b|\bg\s?pay\b/i;
-const PHONE_HINT = /(\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/;
-
-const todayIso = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
 export function NewRequestPage() {
   const { t } = useTranslation();
@@ -61,7 +57,7 @@ export function NewRequestPage() {
 
   const verified = Boolean(user && user.phone === `+91${mobile}`);
   const qty = Number(quantity);
-  const flagged = MONEY_HINT.test(notes) || PHONE_HINT.test(notes);
+  const flagged = hasFlaggedText(notes);
   const ready =
     patientFirst.trim() &&
     patientLast.trim() &&
@@ -121,6 +117,13 @@ export function NewRequestPage() {
         }}
       >
         <h2>{t('requestForm.formTitle')}</h2>
+
+        <div className="hh-alert hh-alert-info hh-between" style={{ marginBottom: 16 }}>
+          <span>{t('recurring.fromRequestBanner')}</span>
+          <Link to="/recurring/new" className="hh-btn hh-btn-sm hh-btn-primary">
+            {t('recurring.registerCta')}
+          </Link>
+        </div>
 
         <div className="hh-uform-grid">
           <UField id="pf" label={t('requestForm.patientFirst')} value={patientFirst} onChange={setPatientFirst} />

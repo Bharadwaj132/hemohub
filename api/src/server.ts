@@ -4,6 +4,7 @@ import { env } from './config/env';
 import { runMigrations } from './db/migrate';
 import { seedDatabase } from './db/seed';
 import { runWaveTick } from './services/matching';
+import { runRecurringReminderTick } from './services/recurring';
 import { attachWebSocketHub } from './ws/hub';
 
 async function bootstrap() {
@@ -20,10 +21,18 @@ async function bootstrap() {
 
   // Widen quiet donor waves (3 → 5 → 10 → 20 → 40 km) and expire old requests.
   let ticking = false;
+  let lastRecurringTickAt = 0;
   setInterval(() => {
     if (ticking) return;
     ticking = true;
     runWaveTick(env.WAVE_INTERVAL_SECONDS)
+      .then(async () => {
+        const now = Date.now();
+        if (now - lastRecurringTickAt >= 5 * 60 * 1000) {
+          lastRecurringTickAt = now;
+          await runRecurringReminderTick();
+        }
+      })
       .catch((err) => console.error('[waves] tick failed:', err))
       .finally(() => {
         ticking = false;

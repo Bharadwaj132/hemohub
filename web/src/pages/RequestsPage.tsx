@@ -1,13 +1,218 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowRight, Building2, PlusCircle, Search } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowRight,
+  BadgeCheck,
+  Building2,
+  CalendarClock,
+  PauseCircle,
+  PlayCircle,
+  PlusCircle,
+  Search,
+  SkipForward,
+  Users,
+} from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api/client';
-import type { BloodRequest } from '../api/types';
+import type { BloodRequest, BloodRequestDetail, RecurringRegistration } from '../api/types';
 import { UrgencyBadge } from '../components/DonorAlerts';
 import { useAuth } from '../context/useAuth';
-import { formatTimeAgo, translateComponent, translateStatus } from '../i18n/format';
+import {
+  formatTimeAgo,
+  translateApiError,
+  translateComponent,
+  translateCondition,
+  translateStatus,
+} from '../i18n/format';
 import { isSeekerUser } from '../utils/roles';
+
+function RecurringSchedulesSection() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const schedulesQuery = useQuery({
+    queryKey: ['recurring-registrations', 'mine'],
+    queryFn: () => apiFetch<{ registrations: RecurringRegistration[] }>('/recurring-registrations/mine'),
+    refetchInterval: 10000,
+  });
+
+  const confirmCycle = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<BloodRequestDetail & { registration: RecurringRegistration }>(
+        `/recurring-registrations/${id}/confirm-cycle`,
+        { method: 'POST' },
+      ),
+    onSuccess: (d) => {
+      setActionError(null);
+      void queryClient.invalidateQueries({ queryKey: ['recurring-registrations'] });
+      void queryClient.invalidateQueries({ queryKey: ['blood-requests'] });
+      navigate(`/requests/${d.request.id}`, { state: { justCreated: true } });
+    },
+    onError: (err) => setActionError(translateApiError(err, t, 'errors.submitRequest')),
+  });
+
+  const skipCycle = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ registration: RecurringRegistration }>(`/recurring-registrations/${id}/skip`, {
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      setActionError(null);
+      void queryClient.invalidateQueries({ queryKey: ['recurring-registrations'] });
+    },
+    onError: (err) => setActionError(translateApiError(err, t, 'errors.generic')),
+  });
+
+  const toggleStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: 'ACTIVE' | 'PAUSED' }) =>
+      apiFetch<{ registration: RecurringRegistration }>(`/recurring-registrations/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }),
+    onSuccess: () => {
+      setActionError(null);
+      void queryClient.invalidateQueries({ queryKey: ['recurring-registrations'] });
+    },
+    onError: (err) => setActionError(translateApiError(err, t, 'errors.generic')),
+  });
+
+  const list = schedulesQuery.data?.registrations ?? [];
+
+  return (
+    <section className="hh-stack" style={{ gap: 12 }}>
+      <div className="hh-between">
+        <h2 className="hh-section-title">{t('requests.recurringTitle')}</h2>
+        <Link to="/recurring/new" className="hh-btn hh-btn-sm hh-btn-secondary">
+          <CalendarClock size={15} /> {t('recurring.registerCta')}
+        </Link>
+      </div>
+
+      {actionError && <div className="hh-alert hh-alert-danger">{actionError}</div>}
+
+      {schedulesQuery.isPending ? (
+        <div className="hh-card hh-muted">{t('common.loading')}</div>
+      ) : list.length === 0 ? (
+        <div className="hh-card hh-between" style={{ gap: 12 }}>
+          <span className="hh-muted">{t('requests.noRecurring')}</span>
+          <Link to="/recurring/new" className="hh-btn hh-btn-sm hh-btn-primary">
+            {t('recurring.registerCta')}
+          </Link>
+        </div>
+      ) : (
+        <div className="hh-grid-2">
+          {list.map((reg) => {
+            const totalStockUnits = reg.nearbyStock.reduce((sum, s) => sum + s.totalUnits, 0);
+            const isActive = reg.status === 'ACTIVE';
+            return (
+              <div key={reg.id} className="hh-card hh-stack" style={{ gap: 10 }}>
+                <div className="hh-row" style={{ alignItems: 'flex-start', gap: 14 }}>
+                  <span className="hh-blood-drop">{reg.bloodGroup}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="hh-between" style={{ gap: 6 }}>
+                      <strong>
+                        {reg.patientFirstName} {reg.patientLastName}
+                      </strong>
+                      <div className="hh-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        <span className="hh-badge hh-badge-neutral">{translateCondition(reg.conditionType, t)}</span>
+                        {reg.isVerified ? (
+                          <span className="hh-badge hh-badge-success">
+                            <BadgeCheck size={12} /> {reg.verifiedOrgName || t('common.verified')}
+                          </span>
+                        ) : (
+                          <span className="hh-badge hh-badge-warning">{t('recurring.awaitingVerification')}</span>
+                        )}
+                        {!isActive && (
+                          <span className="hh-badge hh-badge-neutral">{t('recurring.pausedBadge')}</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="hh-meta" style={{ marginTop: 4 }}>
+                      <span>
+                        {t('common.unitCount', { count: reg.unitsPerCycle })} · {translateComponent(reg.component, t)}
+                      </span>
+                      <span>{t('recurring.everyDays', { days: reg.intervalDays })}</span>
+                      <span><Building2 size={13} /> {reg.hospitalName}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="hh-card-tinted" style={{ padding: '10px 12px', fontSize: '0.84rem' }}>
+                  <div className="hh-between" style={{ gap: 8 }}>
+                    <strong>{t('recurring.nextDueSummary', { date: reg.nextDueDate })}</strong>
+                    <span className="hh-muted">
+                      {reg.daysUntilDue <= 0
+                        ? t('recurring.dueNow')
+                        : t('recurring.dueInDays', { days: reg.daysUntilDue })}
+                    </span>
+                  </div>
+                  <div className="hh-row hh-muted" style={{ gap: 12, marginTop: 4, flexWrap: 'wrap' }}>
+                    <span>
+                      {totalStockUnits > 0
+                        ? t('recurring.stockPreviewAvailable', { units: totalStockUnits, banks: reg.nearbyStock.length })
+                        : t('recurring.stockPreviewNone')}
+                    </span>
+                    <span className="hh-row" style={{ gap: 4 }}>
+                      <Users size={13} />
+                      {t('recurring.poolCount', { optIn: reg.rotatingPoolCount, eligible: reg.totalEligibleDonors })}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="hh-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  {reg.activeCycleRequestId ? (
+                    <Link to={`/requests/${reg.activeCycleRequestId}`} className="hh-btn hh-btn-sm hh-btn-primary">
+                      {t('recurring.trackActiveCycle')} <ArrowRight size={13} />
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      className="hh-btn hh-btn-sm hh-btn-primary"
+                      disabled={!isActive || confirmCycle.isPending}
+                      onClick={() => confirmCycle.mutate(reg.id)}
+                    >
+                      {t('recurring.confirmCycleBtn')}
+                    </button>
+                  )}
+
+                  {!reg.activeCycleRequestId && isActive && (
+                    <button
+                      type="button"
+                      className="hh-btn hh-btn-sm hh-btn-secondary"
+                      disabled={skipCycle.isPending}
+                      onClick={() => skipCycle.mutate(reg.id)}
+                    >
+                      <SkipForward size={13} /> {t('recurring.skipBtn')}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="hh-btn hh-btn-sm hh-btn-secondary"
+                    disabled={toggleStatus.isPending}
+                    onClick={() => toggleStatus.mutate({ id: reg.id, status: isActive ? 'PAUSED' : 'ACTIVE' })}
+                  >
+                    {isActive ? (
+                      <>
+                        <PauseCircle size={13} /> {t('recurring.pauseBtn')}
+                      </>
+                    ) : (
+                      <>
+                        <PlayCircle size={13} /> {t('recurring.resumeBtn')}
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
 
 function MyBloodRequests() {
   const { t } = useTranslation();
@@ -142,6 +347,8 @@ export function RequestsPage() {
           <Search size={17} /> {t('requests.findDonorsBtn')}
         </Link>
       </div>
+
+      <RecurringSchedulesSection />
 
       <MyBloodRequests />
     </div>

@@ -3,8 +3,14 @@ import { AlertTriangle, BadgeCheck, Building2, Megaphone, MapPin, Users } from '
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../api/client';
-import { BLOOD_GROUPS, type BloodComponent, type BloodGroup } from '../api/types';
-import { formatTimeAgo, translateApiError, translateComponent, translateFlagReason } from '../i18n/format';
+import { BLOOD_GROUPS, type BloodComponent, type BloodGroup, type OrgRecurringRegistration } from '../api/types';
+import {
+  formatTimeAgo,
+  translateApiError,
+  translateComponent,
+  translateCondition,
+  translateFlagReason,
+} from '../i18n/format';
 import { UrgencyBadge } from './DonorAlerts';
 
 interface OrgRequest {
@@ -50,6 +56,27 @@ export function OrgRequestsPanel({ orgId }: { orgId: string }) {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['org-admin', 'blood-requests', orgId] }),
   });
 
+  const recurringQuery = useQuery({
+    queryKey: ['org-admin', 'recurring-registrations', orgId],
+    queryFn: () =>
+      apiFetch<{ registrations: OrgRecurringRegistration[] }>(
+        `/org-admin/organizations/${orgId}/recurring-registrations`,
+      ),
+    enabled: Boolean(orgId),
+    refetchInterval: 15000,
+  });
+
+  const verifyRecurring = useMutation({
+    mutationFn: (registrationId: string) =>
+      apiFetch(`/org-admin/organizations/${orgId}/recurring-registrations/${registrationId}/verify`, {
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['org-admin', 'recurring-registrations', orgId] });
+      void queryClient.invalidateQueries({ queryKey: ['org-admin', 'blood-requests', orgId] });
+    },
+  });
+
   const appeal = useMutation({
     mutationFn: () =>
       apiFetch<{ notified: number }>(`/org-admin/organizations/${orgId}/appeal`, {
@@ -61,9 +88,11 @@ export function OrgRequestsPanel({ orgId }: { orgId: string }) {
   });
 
   const list = requestsQuery.data?.requests ?? [];
+  const recurringList = recurringQuery.data?.registrations ?? [];
 
   return (
-    <div className="hh-grid-2" style={{ alignItems: 'start' }}>
+    <div className="hh-stack" style={{ gap: 16 }}>
+      <div className="hh-grid-2" style={{ alignItems: 'start' }}>
       <section className="hh-card hh-stack">
         <div className="hh-between">
           <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('orgRequests.title')}</h2>
@@ -156,6 +185,62 @@ export function OrgRequestsPanel({ orgId }: { orgId: string }) {
         <button type="button" className="hh-btn hh-btn-primary" disabled={appeal.isPending} onClick={() => appeal.mutate()}>
           <Megaphone size={16} /> {t('orgRequests.sendAppealBtn', { group: appealGroup })}
         </button>
+      </section>
+      </div>
+
+      <section className="hh-card hh-stack">
+        <div className="hh-between">
+          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('orgRequests.recurringTitle')}</h2>
+          <span className="hh-badge hh-badge-neutral">{recurringList.length}</span>
+        </div>
+        <p className="hh-muted" style={{ margin: 0, fontSize: '0.84rem' }}>
+          {t('orgRequests.recurringSubtitle')}
+        </p>
+        {recurringList.length === 0 ? (
+          <p className="hh-muted" style={{ margin: 0 }}>{t('orgRequests.recurringEmpty')}</p>
+        ) : (
+          <div className="hh-grid-2">
+            {recurringList.map((r) => (
+              <div key={r.id} className="hh-request-card">
+                <div className="hh-row" style={{ alignItems: 'flex-start', gap: 12 }}>
+                  <span className="hh-blood-drop">{r.bloodGroup}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="hh-between" style={{ gap: 6 }}>
+                      <strong>{r.patientName}</strong>
+                      <span className="hh-badge hh-badge-neutral">{translateCondition(r.conditionType, t)}</span>
+                    </div>
+                    <div className="hh-meta" style={{ marginTop: 4 }}>
+                      <span>
+                        {t('common.unitCount', { count: r.unitsPerCycle })} · {translateComponent(r.component, t)}
+                      </span>
+                      <span>{t('recurring.everyDays', { days: r.intervalDays })}</span>
+                      <span><MapPin size={13} /> {t('common.kmValue', { km: r.distanceKm })}</span>
+                    </div>
+                    <div style={{ fontSize: '0.84rem', marginTop: 4 }}>
+                      <Building2 size={13} /> {r.hospitalName} · {t('recurring.nextDueSummary', { date: r.nextDueDate })}
+                    </div>
+                    {r.conditionNotes && <div className="hh-muted" style={{ fontSize: '0.84rem' }}>{r.conditionNotes}</div>}
+                  </div>
+                </div>
+                {r.isVerified ? (
+                  <span className="hh-badge hh-badge-success" style={{ alignSelf: 'flex-start' }}>
+                    <BadgeCheck size={13} /> {t('common.verified')}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="hh-btn hh-btn-sm hh-btn-success"
+                    style={{ alignSelf: 'flex-start' }}
+                    disabled={verifyRecurring.isPending}
+                    onClick={() => verifyRecurring.mutate(r.id)}
+                  >
+                    <BadgeCheck size={14} /> {t('orgRequests.verifyRecurringBtn')}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

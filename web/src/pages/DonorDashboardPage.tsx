@@ -80,6 +80,7 @@ export function DonorDashboardPage() {
   const [lastDonationDate, setLastDonationDate] = useState('');
   const [birthYear, setBirthYear] = useState('');
   const [sex, setSex] = useState<'M' | 'F' | ''>('');
+  const [supportsRecurring, setSupportsRecurring] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -103,6 +104,7 @@ export function DonorDashboardPage() {
       setLastDonationDate(p.lastDonationDate ?? '');
       setBirthYear(p.birthYear ? String(p.birthYear) : '');
       setSex(p.sex ?? '');
+      setSupportsRecurring(Boolean(p.supportsRecurring));
     }
   }, [profileQuery.data?.profile]);
 
@@ -120,6 +122,7 @@ export function DonorDashboardPage() {
           lastDonationDate: lastDonationDate ? lastDonationDate : null,
           birthYear: birthYear ? Number(birthYear) : null,
           sex: sex || null,
+          supportsRecurring,
         }),
       }),
     onSuccess: () => {
@@ -449,6 +452,20 @@ export function DonorDashboardPage() {
                 ))}
               </div>
             </div>
+          </div>
+
+          <div className="hh-stack" style={{ gap: 4 }}>
+            <label className="hh-check">
+              <input
+                type="checkbox"
+                checked={supportsRecurring}
+                onChange={(e) => setSupportsRecurring(e.target.checked)}
+              />
+              <span>{t('donor.supportsRecurringLabel')}</span>
+            </label>
+            <small className="hh-muted" style={{ paddingLeft: 24 }}>
+              {t('donor.supportsRecurringHint')}
+            </small>
           </div>
 
           <div>

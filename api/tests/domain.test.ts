@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveRolesForLogin } from '../src/routes/auth';
 import { getCompatibleGroups } from '../src/services/compatibility';
 import { COOLDOWN_DAYS, computeStarTier, evaluateDonorEligibility } from '../src/services/cooldown';
+import { computeDaysUntilDue, computeNextDueDate } from '../src/services/recurring';
 import {
   formatNominatimReverseLocation,
   haversineKm,
@@ -186,5 +187,15 @@ describe('Hemohub domain rules', () => {
     expect(resolveRolesForLogin(null, 'SEEKER', 'SEEKER')).toEqual({ ok: true, roles: ['SEEKER'] });
     expect(resolveRolesForLogin(null, 'DONOR', 'DONOR')).toEqual({ ok: true, roles: ['DONOR'] });
     expect(resolveRolesForLogin(null, 'DONOR', 'BOTH')).toEqual({ ok: true, roles: ['DONOR', 'SEEKER'] });
+  });
+
+  it('computes recurring transfusion due dates across month, year, and leap boundaries', () => {
+    expect(computeNextDueDate('2026-01-15', 21)).toBe('2026-02-05');
+    expect(computeNextDueDate('2024-02-15', 21)).toBe('2024-03-07');
+    expect(computeNextDueDate('2026-02-15', 21)).toBe('2026-03-08');
+    expect(computeNextDueDate('2026-12-20', 14)).toBe('2027-01-03');
+
+    expect(computeDaysUntilDue('2026-12-18', new Date('2026-12-15T10:00:00Z'))).toBe(3);
+    expect(computeDaysUntilDue('2026-12-15', new Date('2026-12-15T18:00:00Z'))).toBe(0);
   });
 });

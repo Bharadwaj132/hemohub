@@ -146,6 +146,22 @@ export function translateFlagReason(reason: string, t: TFunction): string {
   return key ? t(key) : reason;
 }
 
+const CONDITION_KEY_MAP: Record<string, string> = {
+  THALASSEMIA: 'enums.conditions.THALASSEMIA',
+  SICKLE_CELL: 'enums.conditions.SICKLE_CELL',
+  APLASTIC_ANEMIA: 'enums.conditions.APLASTIC_ANEMIA',
+  DIALYSIS: 'enums.conditions.DIALYSIS',
+  OTHER: 'enums.conditions.OTHER',
+};
+
+/**
+ * Translates a recurring transfusion condition enum.
+ */
+export function translateCondition(condition: string, t: TFunction): string {
+  const key = CONDITION_KEY_MAP[condition];
+  return key ? t(key) : condition;
+}
+
 const API_ERROR_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/invalid otp/i, 'errors.invalidOtp'],
   [/otp has expired/i, 'errors.expiredOtp'],

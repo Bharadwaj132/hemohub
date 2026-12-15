@@ -117,6 +117,7 @@ export interface DonorProfile {
   lat: number;
   lng: number;
   isAvailable: boolean;
+  supportsRecurring?: boolean;
   lastDonationDate: string | null;
   donationCount: number;
   starsCount: number;
@@ -244,6 +245,7 @@ export interface BloodRequest {
   canExpand: boolean;
   lastWaveAt: string;
   isVerified: boolean;
+  recurringRegistrationId?: string | null;
   flagged: boolean;
   flagReasons: string[];
   expiresAt: string;
@@ -319,6 +321,69 @@ export interface DonorAlert {
   alertedAt: string;
   requesterName: string;
   request: BloodRequest;
+}
+
+export const RECURRING_CONDITIONS = [
+  'THALASSEMIA',
+  'SICKLE_CELL',
+  'APLASTIC_ANEMIA',
+  'DIALYSIS',
+  'OTHER',
+] as const;
+export type RecurringCondition = (typeof RECURRING_CONDITIONS)[number];
+export type RecurringStatus = 'ACTIVE' | 'PAUSED' | 'COMPLETED';
+
+export interface RecurringRegistration {
+  id: string;
+  userId: string;
+  patientFirstName: string;
+  patientLastName: string;
+  attendeeFirstName: string;
+  attendeeLastName: string;
+  attendeePhone: string;
+  conditionType: RecurringCondition;
+  conditionNotes: string;
+  bloodGroup: BloodGroup;
+  component: BloodComponent;
+  unitsPerCycle: number;
+  intervalDays: number;
+  reminderDaysBefore: number;
+  hospitalName: string;
+  areaLabel: string;
+  lat: number;
+  lng: number;
+  nextDueDate: string;
+  lastTransfusionDate: string | null;
+  status: RecurringStatus;
+  isVerified: boolean;
+  verifiedByOrg: string | null;
+  verifiedOrgName: string | null;
+  verifiedAt: string | null;
+  activeCycleRequestId: string | null;
+  daysUntilDue: number;
+  nearbyStock: NearbyStock[];
+  rotatingPoolCount: number;
+  totalEligibleDonors: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrgRecurringRegistration {
+  id: string;
+  patientName: string;
+  conditionType: RecurringCondition;
+  conditionNotes: string;
+  bloodGroup: BloodGroup;
+  component: BloodComponent;
+  unitsPerCycle: number;
+  intervalDays: number;
+  nextDueDate: string;
+  hospitalName: string;
+  areaLabel: string;
+  isVerified: boolean;
+  verifiedByOrg: string | null;
+  distanceKm: number;
+  createdAt: string;
 }
 
 export const COMPONENT_LABELS: Record<BloodComponent, string> = {

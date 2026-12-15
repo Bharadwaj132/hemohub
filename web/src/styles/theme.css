@@ -221,12 +221,12 @@ a {
   flex-shrink: 0;
 }
 
-.hh-menu-toggle {
+.hh-icon-btn.hh-menu-toggle {
   display: inline-flex;
 }
 
 @media (min-width: 1100px) {
-  .hh-menu-toggle {
+  .hh-icon-btn.hh-menu-toggle {
     display: none;
   }
 }

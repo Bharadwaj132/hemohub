@@ -12,6 +12,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NewRequestPage } from './pages/NewRequestPage';
 import { OrgPortalPage } from './pages/OrgPortalPage';
 import { PublicRequestPage } from './pages/PublicRequestPage';
+import { RecurringRegisterPage } from './pages/RecurringRegisterPage';
 import { RegisterDonorPage } from './pages/RegisterDonorPage';
 import { RequestTrackerPage } from './pages/RequestTrackerPage';
 import { RequestsPage } from './pages/RequestsPage';
@@ -29,6 +30,7 @@ export function AppRoutes() {
         <Route path="/requests" element={<RequestsPage />} />
         <Route path="/requests/:id" element={<RequestTrackerPage />} />
         <Route path="/request/new" element={<NewRequestPage />} />
+        <Route path="/recurring/new" element={<RecurringRegisterPage />} />
         <Route path="/register-donor" element={<RegisterDonorPage />} />
         <Route path="/r/:id" element={<PublicRequestPage />} />
         <Route path="/terms" element={<LegalPage kind="terms" />} />

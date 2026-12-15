@@ -3,6 +3,7 @@ import {
   Bell,
   Building2,
   Calendar,
+  CalendarClock,
   ChevronDown,
   ClipboardList,
   Download,
@@ -364,6 +365,15 @@ function AppHome() {
         <Link to="/requests"><ClipboardList size={20} strokeWidth={1.6} /> {t('landing.appHome.myRequests')}</Link>
         <Link to={isOrgAdmin ? '/org' : '/search'}><Building2 size={20} strokeWidth={1.6} /> {t('landing.appHome.bloodBanks')}</Link>
         <a href="#camps"><Tent size={20} strokeWidth={1.6} /> {t('landing.appHome.camps')}</a>
+      </div>
+
+      <div className="hh-alert hh-alert-info hh-between">
+        <span className="hh-row" style={{ gap: 8 }}>
+          <CalendarClock size={18} /> {t('landing.appHome.regularCareBanner')}
+        </span>
+        <Link to="/recurring/new" className="hh-btn hh-btn-sm hh-btn-primary">
+          {t('landing.appHome.regularCareCta')}
+        </Link>
       </div>
 
       <section className="hh-stack" style={{ gap: 10 }}>

@@ -9,6 +9,7 @@ import { bloodRequestsRouter } from './routes/bloodRequests';
 import { donorRouter } from './routes/donor';
 import { notificationsRouter } from './routes/notifications';
 import { orgAdminRouter } from './routes/orgAdmin';
+import { recurringRouter } from './routes/recurring';
 import { requestsRouter } from './routes/requests';
 import { searchRouter } from './routes/search';
 
@@ -53,6 +54,7 @@ export function createApp() {
   app.use('/api/v1', donorRouter);
   app.use('/api/v1', requestsRouter);
   app.use('/api/v1', bloodRequestsRouter);
+  app.use('/api/v1', recurringRouter);
   app.use('/api/v1', orgAdminRouter);
   app.use('/api/v1', adminRouter);
   app.use('/api/v1', notificationsRouter);

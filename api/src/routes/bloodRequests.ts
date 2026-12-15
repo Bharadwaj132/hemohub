@@ -5,7 +5,8 @@ import { query, withTransaction } from '../db/pool';
 import { optionalAuth, requireAuth } from '../middleware/auth';
 import { recordAudit } from '../services/audit';
 import { BLOOD_GROUPS, COMPONENTS, getCompatibleGroups, type BloodGroup } from '../services/compatibility';
-import { evaluateDonorEligibility, isAgeEligible, restDaysFor } from '../services/cooldown';
+import { evaluateDonorEligibility, formatUtcIsoDate, isAgeEligible, restDaysFor } from '../services/cooldown';
+import { computeNextDueDate } from '../services/recurring';
 import { haversineKm, resolveAreaQuery } from '../services/geo';
 import {
   alertDonorsUpToWave,
@@ -72,7 +73,7 @@ const ReportSchema = z.object({
   details: z.string().trim().max(400).optional().default(''),
 });
 
-function zodError(res: import('express').Response, err: unknown, fallback: string): boolean {
+export function zodError(res: import('express').Response, err: unknown, fallback: string): boolean {
   if (err instanceof z.ZodError) {
     res.status(400).json({ error: err.errors[0]?.message ?? fallback });
     return true;
@@ -80,7 +81,7 @@ function zodError(res: import('express').Response, err: unknown, fallback: strin
   return false;
 }
 
-async function resolveCoords(area: string, lat?: number, lng?: number) {
+export async function resolveCoords(area: string, lat?: number, lng?: number) {
   if (lat !== undefined && lng !== undefined) return { lat, lng };
   const resolved = area ? await resolveAreaQuery(area) : [];
   if (resolved[0]) return { lat: resolved[0].lat, lng: resolved[0].lng };
@@ -115,6 +116,7 @@ function serialize(r: BloodRequestRow) {
     canExpand: canExpand(r),
     lastWaveAt: r.last_wave_at,
     isVerified: r.is_verified,
+    recurringRegistrationId: r.recurring_registration_id ?? null,
     flagged: r.flagged,
     flagReasons: r.flag_reasons,
     expiresAt: r.expires_at,
@@ -123,7 +125,7 @@ function serialize(r: BloodRequestRow) {
   };
 }
 
-async function createRequest(
+export async function createRequest(
   requesterId: string,
   input: {
     patientName: string;
@@ -143,15 +145,20 @@ async function createRequest(
     lat: number;
     lng: number;
     notes: string;
+    recurringRegistrationId?: string | null;
+    isVerified?: boolean;
+    verifiedByOrg?: string | null;
   },
 ): Promise<BloodRequestRow> {
   const flags = detectFlags(input.notes, input.patientName, input.hospitalName);
+  const preVerified = Boolean(input.isVerified);
   const inserted = await query<BloodRequestRow>(
     `INSERT INTO blood_requests (
       requester_id, patient_name, blood_group, component, units_needed, urgency, is_sos,
       hospital_name, area_label, lat, lng, notes, flagged, flag_reasons,
-      patient_first_name, patient_last_name, attendee_first_name, attendee_last_name, attendee_phone, required_date
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+      patient_first_name, patient_last_name, attendee_first_name, attendee_last_name, attendee_phone, required_date,
+      recurring_registration_id, is_verified, verified_by_org, verified_at
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,CASE WHEN $22::boolean THEN NOW() ELSE NULL END)
     RETURNING *`,
     [
       requesterId,
@@ -174,13 +181,16 @@ async function createRequest(
       input.attendeeLastName ?? '',
       input.attendeePhone ?? '',
       input.requiredDate ?? null,
+      input.recurringRegistrationId ?? null,
+      preVerified,
+      input.verifiedByOrg ?? null,
     ],
   );
   return inserted.rows[0];
 }
 
 /** Requester view: tracker numbers, accepted donors (phone only if shared), nearby stock. */
-async function buildDetail(r: BloodRequestRow) {
+export async function buildDetail(r: BloodRequestRow) {
   const responses = await query<{
     id: string;
     donor_id: string;
@@ -500,6 +510,35 @@ async function closeRequest(id: string, userId: string, status: 'CANCELLED' | 'F
        WHERE blood_request_id = $1 AND status = 'APPROVED'`,
       [id],
     );
+    if (r.recurring_registration_id) {
+      if (status === 'FULFILLED') {
+        const regRes = await client.query<{ interval_days: number }>(
+          `SELECT interval_days FROM recurring_patient_registrations WHERE id = $1`,
+          [r.recurring_registration_id],
+        );
+        const intervalDays = regRes.rows[0]?.interval_days;
+        if (intervalDays) {
+          const todayIso = formatUtcIsoDate(new Date());
+          const nextDue = computeNextDueDate(todayIso, intervalDays);
+          await client.query(
+            `UPDATE recurring_patient_registrations
+             SET last_transfusion_date = $1::date,
+                 next_due_date = $2::date,
+                 active_cycle_request_id = NULL,
+                 updated_at = NOW()
+             WHERE id = $3`,
+            [todayIso, nextDue, r.recurring_registration_id],
+          );
+        }
+      } else {
+        await client.query(
+          `UPDATE recurring_patient_registrations
+           SET active_cycle_request_id = NULL, updated_at = NOW()
+           WHERE id = $1 AND active_cycle_request_id = $2`,
+          [r.recurring_registration_id, id],
+        );
+      }
+    }
   });
 
   const donors = await query<{ donor_id: string }>(

@@ -28,7 +28,7 @@ export interface StarTier {
   livesImpacted: number;
 }
 
-function parseIsoDateUtc(value: string | Date): Date {
+export function parseIsoDateUtc(value: string | Date): Date {
   if (value instanceof Date) {
     return new Date(Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate()));
   }
@@ -36,7 +36,7 @@ function parseIsoDateUtc(value: string | Date): Date {
   return new Date(Date.UTC(y, m - 1, d));
 }
 
-function formatUtcIsoDate(date: Date): string {
+export function formatUtcIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 

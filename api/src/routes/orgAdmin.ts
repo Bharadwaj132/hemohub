@@ -540,6 +540,135 @@ orgAdminRouter.get(
   },
 );
 
+orgAdminRouter.get(
+  '/org-admin/organizations/:orgId/recurring-registrations',
+  requireAuth,
+  requireOrgAdmin,
+  async (req, res, next) => {
+    try {
+      const orgRes = await query<{ lat: number; lng: number }>('SELECT lat, lng FROM organizations WHERE id = $1', [
+        req.params.orgId,
+      ]);
+      const org = orgRes.rows[0];
+      if (!org) {
+        res.status(404).json({ error: 'Organization not found.' });
+        return;
+      }
+      const rows = await query<{
+        id: string;
+        patient_first_name: string;
+        patient_last_name: string;
+        condition_type: string;
+        condition_notes: string;
+        blood_group: string;
+        component: string;
+        units_per_cycle: number;
+        interval_days: number;
+        next_due_date: string;
+        hospital_name: string;
+        area_label: string;
+        lat: number;
+        lng: number;
+        is_verified: boolean;
+        verified_by_org: string | null;
+        created_at: string;
+      }>(
+        `SELECT id, patient_first_name, patient_last_name, condition_type, condition_notes,
+                blood_group, component, units_per_cycle, interval_days, next_due_date,
+                hospital_name, area_label, lat, lng, is_verified, verified_by_org, created_at
+         FROM recurring_patient_registrations
+         WHERE status = 'ACTIVE'
+         ORDER BY is_verified ASC, next_due_date ASC, created_at DESC`,
+      );
+      res.json({
+        registrations: rows.rows
+          .map((r) => ({
+            id: r.id,
+            patientName: `${r.patient_first_name} ${r.patient_last_name}`.trim(),
+            conditionType: r.condition_type,
+            conditionNotes: r.condition_notes,
+            bloodGroup: r.blood_group,
+            component: r.component,
+            unitsPerCycle: r.units_per_cycle,
+            intervalDays: r.interval_days,
+            nextDueDate: String(r.next_due_date).slice(0, 10),
+            hospitalName: r.hospital_name,
+            areaLabel: r.area_label,
+            isVerified: r.is_verified,
+            verifiedByOrg: r.verified_by_org,
+            distanceKm: haversineKm(org.lat, org.lng, r.lat, r.lng),
+            createdAt: r.created_at,
+          }))
+          .filter((r) => r.distanceKm <= 40)
+          .sort((a, b) => Number(a.isVerified) - Number(b.isVerified) || a.distanceKm - b.distanceKm),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+orgAdminRouter.post(
+  '/org-admin/organizations/:orgId/recurring-registrations/:registrationId/verify',
+  requireAuth,
+  requireOrgAdmin,
+  async (req, res, next) => {
+    try {
+      const regRes = await query<{
+        id: string;
+        user_id: string;
+        patient_first_name: string;
+        condition_type: string;
+        active_cycle_request_id: string | null;
+      }>(
+        `SELECT id, user_id, patient_first_name, condition_type, active_cycle_request_id
+         FROM recurring_patient_registrations WHERE id = $1`,
+        [req.params.registrationId],
+      );
+      const reg = regRes.rows[0];
+      if (!reg) {
+        res.status(404).json({ error: 'Recurring schedule not found.' });
+        return;
+      }
+      await withTransaction(async (client) => {
+        await client.query(
+          `UPDATE recurring_patient_registrations
+           SET is_verified = TRUE, verified_by_org = $1, verified_at = NOW(), updated_at = NOW()
+           WHERE id = $2`,
+          [req.params.orgId, reg.id],
+        );
+        if (reg.active_cycle_request_id) {
+          await client.query(
+            `UPDATE blood_requests
+             SET is_verified = TRUE, verified_by_org = $1, verified_at = NOW(), updated_at = NOW()
+             WHERE id = $2 AND status = 'OPEN'`,
+            [req.params.orgId, reg.active_cycle_request_id],
+          );
+        }
+      });
+      await recordAudit(
+        req.user!.id,
+        'recurring_patient.verified',
+        'recurring_registration',
+        reg.id,
+        { organizationId: req.params.orgId },
+      );
+      await dispatchNotification({
+        userId: reg.user_id,
+        channels: ['IN_APP'],
+        kind: 'RECURRING_VERIFIED',
+        title: 'Regular transfusion schedule verified by a blood centre',
+        body: `${reg.patient_first_name}'s recurring ${reg.condition_type.replace('_', ' ')} schedule now carries a blood bank verification badge.`,
+        actionUrl: '/requests',
+        metadata: { recurringRegistrationId: reg.id },
+      });
+      res.json({ verified: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 orgAdminRouter.post(
   '/org-admin/organizations/:orgId/blood-requests/:requestId/verify',
   requireAuth,

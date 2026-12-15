@@ -25,6 +25,7 @@ const DonorProfileSchema = z.object({
   lastName: z.string().trim().min(1).max(50).optional(),
   email: z.string().trim().email('Enter a valid email').max(120).or(z.literal('')).optional(),
   dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  supportsRecurring: z.boolean().optional(),
 });
 
 donorRouter.get('/donor/profile', requireAuth, async (req, res, next) => {
@@ -45,12 +46,13 @@ donorRouter.get('/donor/profile', requireAuth, async (req, res, next) => {
       birth_year: number | null;
       sex: 'M' | 'F' | null;
       date_of_birth: string | null;
+      supports_recurring: boolean;
       email: string;
       full_name: string;
     }>(
       `SELECT dp.user_id, dp.blood_group, dp.locality, dp.city, dp.state, dp.lat, dp.lng,
               dp.is_available, dp.last_donation_date, dp.donation_count, dp.stars_count, dp.updated_at,
-              dp.birth_year, dp.sex, dp.date_of_birth, u.email, u.full_name
+              dp.birth_year, dp.sex, dp.date_of_birth, dp.supports_recurring, u.email, u.full_name
        FROM donor_profiles dp JOIN users u ON u.id = dp.user_id WHERE dp.user_id = $1`,
       [req.user!.id],
     );
@@ -78,6 +80,7 @@ donorRouter.get('/donor/profile', requireAuth, async (req, res, next) => {
         lat: row.lat,
         lng: row.lng,
         isAvailable: row.is_available,
+        supportsRecurring: row.supports_recurring,
         lastDonationDate: row.last_donation_date ? String(row.last_donation_date).slice(0, 10) : null,
         donationCount: row.donation_count,
         starsCount: row.stars_count,
@@ -166,11 +169,12 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
         stars_count: number;
         birth_year: number | null;
         sex: 'M' | 'F' | null;
+        supports_recurring: boolean;
       }>(
         `INSERT INTO donor_profiles (
           user_id, blood_group, locality, city, state, lat, lng,
-          is_available, last_donation_date, donation_count, stars_count, birth_year, sex
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$14)
+          is_available, last_donation_date, donation_count, stars_count, birth_year, sex, supports_recurring
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$14,$17)
         ON CONFLICT (user_id) DO UPDATE SET
           birth_year = CASE WHEN $15::boolean THEN EXCLUDED.birth_year ELSE donor_profiles.birth_year END,
           sex = CASE WHEN $16::boolean THEN EXCLUDED.sex ELSE donor_profiles.sex END,
@@ -182,9 +186,10 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
           lng = EXCLUDED.lng,
           is_available = COALESCE($8, donor_profiles.is_available),
           last_donation_date = CASE WHEN $12::boolean THEN $9::date ELSE donor_profiles.last_donation_date END,
+          supports_recurring = CASE WHEN $18::boolean THEN EXCLUDED.supports_recurring ELSE donor_profiles.supports_recurring END,
           updated_at = NOW()
         RETURNING user_id, blood_group, locality, city, state, lat, lng,
-                  is_available, last_donation_date, donation_count, stars_count, birth_year, sex`,
+                  is_available, last_donation_date, donation_count, stars_count, birth_year, sex, supports_recurring`,
         [
           req.user!.id,
           parsed.bloodGroup,
@@ -202,6 +207,8 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
           parsed.sex ?? null,
           parsed.birthYear !== undefined,
           parsed.sex !== undefined,
+          parsed.supportsRecurring ?? false,
+          parsed.supportsRecurring !== undefined,
         ],
       );
       if (parsed.dateOfBirth !== undefined) {
@@ -232,6 +239,7 @@ donorRouter.put('/donor/profile', requireAuth, async (req, res, next) => {
         lat: saved.lat,
         lng: saved.lng,
         isAvailable: saved.is_available,
+        supportsRecurring: saved.supports_recurring,
         lastDonationDate: saved.last_donation_date ? String(saved.last_donation_date).slice(0, 10) : null,
         donationCount: saved.donation_count,
         starsCount: saved.stars_count,

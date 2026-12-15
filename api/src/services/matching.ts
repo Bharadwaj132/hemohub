@@ -42,6 +42,7 @@ export interface BloodRequestRow {
   attendee_last_name: string;
   attendee_phone: string;
   required_date: string | null;
+  recurring_registration_id: string | null;
   expires_at: string;
   created_at: string;
   updated_at: string;
@@ -80,7 +81,9 @@ interface Candidate {
   last_donation_date: string | null;
   birth_year: number | null;
   sex: 'M' | 'F' | null;
+  supports_recurring: boolean;
   alerts_this_week: number;
+  last_schedule_alert_at: string | null;
 }
 
 /** Eligible, compatible, available, unblocked donors not yet contacted for this request. */
@@ -88,11 +91,17 @@ async function findCandidates(r: BloodRequestRow, radiusKm: number): Promise<(Ca
   const groups = getCompatibleGroups(r.blood_group, r.component, true);
   const res = await query<Candidate>(
     `SELECT dp.user_id, u.phone, dp.blood_group, dp.lat, dp.lng, dp.last_donation_date, dp.birth_year, dp.sex,
+            dp.supports_recurring,
             (SELECT COUNT(*)::int FROM blood_request_responses x
               JOIN blood_requests br ON br.id = x.request_id
               WHERE x.donor_id = dp.user_id AND x.self_initiated = FALSE
                 AND br.status <> 'CANCELLED'
-                AND x.created_at > NOW() - INTERVAL '7 days') AS alerts_this_week
+                AND x.created_at > NOW() - INTERVAL '7 days') AS alerts_this_week,
+            (SELECT MAX(x.created_at)::text FROM blood_request_responses x
+              JOIN blood_requests br ON br.id = x.request_id
+              WHERE x.donor_id = dp.user_id
+                AND $4::uuid IS NOT NULL
+                AND br.recurring_registration_id = $4::uuid) AS last_schedule_alert_at
      FROM donor_profiles dp
      JOIN users u ON u.id = dp.user_id
      WHERE u.is_active = TRUE
@@ -104,7 +113,7 @@ async function findCandidates(r: BloodRequestRow, radiusKm: number): Promise<(Ca
          SELECT 1 FROM user_blocks b
          WHERE (b.blocker_id = $2 AND b.blocked_id = dp.user_id) OR (b.blocker_id = dp.user_id AND b.blocked_id = $2)
        )`,
-    [groups, r.requester_id, r.id],
+    [groups, r.requester_id, r.id, r.recurring_registration_id ?? null],
   );
 
   return res.rows
@@ -112,7 +121,18 @@ async function findCandidates(r: BloodRequestRow, radiusKm: number): Promise<(Ca
     .filter((c) => c.distanceKm <= radiusKm)
     .filter((c) => isAgeEligible(c.birth_year))
     .filter((c) => evaluateDonorEligibility(c.last_donation_date, new Date(), restDaysFor(c.sex)).isEligible)
-    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .filter((c) => !r.recurring_registration_id || isEmergencyRequest(r) || c.alerts_this_week < WEEKLY_ALERT_CAP)
+    .sort((a, b) => {
+      if (r.recurring_registration_id) {
+        if (a.supports_recurring !== b.supports_recurring) {
+          return a.supports_recurring ? -1 : 1;
+        }
+        const aTime = a.last_schedule_alert_at ? Date.parse(a.last_schedule_alert_at) : 0;
+        const bTime = b.last_schedule_alert_at ? Date.parse(b.last_schedule_alert_at) : 0;
+        if (aTime !== bTime) return aTime - bTime;
+      }
+      return a.distanceKm - b.distanceKm;
+    })
     .slice(0, MAX_ALERTS_PER_WAVE);
 }
 

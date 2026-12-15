@@ -4,6 +4,7 @@ import { createApp } from '../src/app';
 import { runMigrations } from '../src/db/migrate';
 import { closePool, query } from '../src/db/pool';
 import { seedDatabase } from '../src/db/seed';
+import { computeNextDueDate, runRecurringReminderTick } from '../src/services/recurring';
 
 const app = createApp();
 
@@ -378,5 +379,134 @@ describe.skipIf(!runDbTests)('Hemohub API End-to-End Integration', () => {
 
     await query('DELETE FROM blood_requests WHERE id = $1', [brId]);
     await query('DELETE FROM users WHERE id IN ($1, $2)', [femaleDonor.userId, seeker.userId]);
+  });
+
+  it('supports Thalassemia recurring registration, bank verification, due reminder tick, 1-tap cycle launch, and next due advancement', async () => {
+    const seeker = await loginWithDemoPhone('9000000188');
+    const optInDonor = await loginWithDemoPhone('9000000189');
+    const standardDonor = await loginWithDemoPhone('9000000190');
+    const orgAdmin = await loginWithDemoPhone('9000000002');
+
+    // Configure an opt-in recurring supporter and a regular donor in Kondapur
+    await request(app)
+      .put('/api/v1/donor/profile')
+      .set('Authorization', `Bearer ${optInDonor.token}`)
+      .send({
+        bloodGroup: 'O+',
+        locality: 'Kondapur',
+        isAvailable: true,
+        supportsRecurring: true,
+        birthYear: 1994,
+        sex: 'M',
+      });
+
+    await request(app)
+      .put('/api/v1/donor/profile')
+      .set('Authorization', `Bearer ${standardDonor.token}`)
+      .send({
+        bloodGroup: 'O+',
+        locality: 'Kondapur',
+        isAvailable: true,
+        supportsRecurring: false,
+        birthYear: 1994,
+        sex: 'M',
+      });
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const dueSoon = computeNextDueDate(todayIso, 2);
+    await query('DELETE FROM recurring_patient_registrations WHERE user_id = $1', [seeker.userId]);
+
+    const createRes = await request(app)
+      .post('/api/v1/recurring-registrations')
+      .set('Authorization', `Bearer ${seeker.token}`)
+      .send({
+        patientFirstName: 'Aarav',
+        patientLastName: 'Mehta',
+        attendeeFirstName: 'Priya',
+        attendeeLastName: 'Mehta',
+        attendeePhone: '9000000188',
+        conditionType: 'THALASSEMIA',
+        conditionNotes: 'Bi-monthly pediatric transfusion unit',
+        bloodGroup: 'O+',
+        component: 'PRBC',
+        unitsPerCycle: 1,
+        intervalDays: 21,
+        reminderDaysBefore: 3,
+        nextDueDate: dueSoon,
+        hospitalName: 'KIMS Kondapur',
+        areaLabel: 'Kondapur',
+      });
+    expect(createRes.status).toBe(201);
+    const regId = createRes.body.registration.id;
+    expect(createRes.body.registration.isVerified).toBe(false);
+    expect(createRes.body.registration.rotatingPoolCount).toBeGreaterThanOrEqual(1);
+
+    // Org Admin sees and verifies the recurring schedule
+    const orgsRes = await request(app)
+      .get('/api/v1/org-admin/organizations')
+      .set('Authorization', `Bearer ${orgAdmin.token}`);
+    expect(orgsRes.status).toBe(200);
+    const orgId = orgsRes.body.organizations[0].id;
+
+    const orgRecurringRes = await request(app)
+      .get(`/api/v1/org-admin/organizations/${orgId}/recurring-registrations`)
+      .set('Authorization', `Bearer ${orgAdmin.token}`);
+    expect(orgRecurringRes.status).toBe(200);
+    expect(orgRecurringRes.body.registrations.some((r: { id: string }) => r.id === regId)).toBe(true);
+
+    const verifyRes = await request(app)
+      .post(`/api/v1/org-admin/organizations/${orgId}/recurring-registrations/${regId}/verify`)
+      .set('Authorization', `Bearer ${orgAdmin.token}`);
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.body.verified).toBe(true);
+
+    // Reminder tick sends RECURRING_DUE_REMINDER (IN_APP + SMS_SIM) once for dueSoon
+    const tick1 = await runRecurringReminderTick(new Date(`${todayIso}T08:00:00Z`));
+    expect(tick1.reminded).toBeGreaterThanOrEqual(1);
+    const notifs = await query<{ channel: string; kind: string }>(
+      `SELECT channel, kind FROM notifications WHERE user_id = $1 AND metadata->>'recurringRegistrationId' = $2 AND kind = 'RECURRING_DUE_REMINDER' ORDER BY channel`,
+      [seeker.userId, regId],
+    );
+    expect(notifs.rows.map((r) => r.channel)).toEqual(['IN_APP', 'SMS_SIM']);
+
+    const tick2 = await runRecurringReminderTick(new Date(`${todayIso}T09:00:00Z`));
+    expect(tick2.reminded).toBe(0);
+
+    // 1-tap confirm cycle creates linked NORMAL verified blood request & prevents duplicate open cycle
+    const confirmRes = await request(app)
+      .post(`/api/v1/recurring-registrations/${regId}/confirm-cycle`)
+      .set('Authorization', `Bearer ${seeker.token}`);
+    expect(confirmRes.status).toBe(201);
+    const cycleReqId = confirmRes.body.request.id;
+    expect(confirmRes.body.request.urgency).toBe('NORMAL');
+    expect(confirmRes.body.request.isSos).toBe(false);
+    expect(confirmRes.body.request.isVerified).toBe(true);
+    expect(confirmRes.body.request.recurringRegistrationId).toBe(regId);
+    expect(confirmRes.body.alerted).toBeGreaterThanOrEqual(1);
+
+    const dupRes = await request(app)
+      .post(`/api/v1/recurring-registrations/${regId}/confirm-cycle`)
+      .set('Authorization', `Bearer ${seeker.token}`);
+    expect(dupRes.status).toBe(409);
+
+    // Fulfilling advances next_due_date by 21 days from today and clears activeCycleRequestId
+    const fulfilRes = await request(app)
+      .post(`/api/v1/blood-requests/${cycleReqId}/fulfil`)
+      .set('Authorization', `Bearer ${seeker.token}`);
+    expect(fulfilRes.status).toBe(200);
+    expect(fulfilRes.body.request.status).toBe('FULFILLED');
+
+    const mineRes = await request(app)
+      .get('/api/v1/recurring-registrations/mine')
+      .set('Authorization', `Bearer ${seeker.token}`);
+    expect(mineRes.status).toBe(200);
+    const updated = mineRes.body.registrations.find((r: { id: string }) => r.id === regId);
+    expect(updated.activeCycleRequestId).toBeNull();
+    expect(updated.lastTransfusionDate).toBe(todayIso);
+    expect(updated.nextDueDate).toBe(computeNextDueDate(todayIso, 21));
+
+    await query('DELETE FROM blood_requests WHERE id = $1', [cycleReqId]);
+    await query('DELETE FROM recurring_patient_registrations WHERE id = $1', [regId]);
+    await query('DELETE FROM users WHERE id IN ($1, $2, $3)', [seeker.userId, optInDonor.userId, standardDonor.userId]);
   });
 });

@@ -781,4 +781,305 @@ describe('Hemohub PWA UI', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Super Admin/i }));
     expect(screen.queryByRole('link', { name: /Register as donor/i })).not.toBeInTheDocument();
   });
+
+  it('registers a Thalassemia regular transfusion schedule, confirms a cycle in My Requests, and supports donor opt-in', async () => {
+    window.localStorage.setItem('hemohub_access_token', 'test-token');
+    let submittedRecurringBody: Record<string, unknown> | null = null;
+    let confirmCycleCalled = false;
+    let savedDonorBody: Record<string, unknown> | null = null;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/v1/me')) {
+        return new Response(
+          JSON.stringify({
+            id: 'user-1',
+            phone: '+919000000004',
+            fullName: 'Priya Mehta',
+            roles: ['SEEKER', 'DONOR'],
+            preferredLanguage: 'en',
+            organizations: [],
+            unreadNotifications: 0,
+            hasDonorProfile: true,
+            donorBloodGroup: 'O+',
+            donorAvailable: true,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/search/locations')) {
+        return new Response(
+          JSON.stringify({
+            locations: [
+              {
+                label: 'Kondapur, Hyderabad',
+                city: 'Hyderabad',
+                state: 'Telangana',
+                lat: 17.4622,
+                lng: 78.3568,
+                suggestedLang: 'te',
+                source: 'built_in',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/recurring-registrations/rec-1/confirm-cycle') && init?.method === 'POST') {
+        confirmCycleCalled = true;
+        return new Response(
+          JSON.stringify({
+            request: {
+              id: 'br-cycle-1',
+              requesterId: 'user-1',
+              patientName: 'Aarav Mehta',
+              bloodGroup: 'O+',
+              component: 'PRBC',
+              unitsNeeded: 1,
+              unitsFulfilled: 0,
+              urgency: 'NORMAL',
+              isSos: false,
+              hospitalName: 'KIMS Kondapur',
+              areaLabel: 'Kondapur',
+              notes: '[THALASSEMIA] Regular unit',
+              status: 'OPEN',
+              wave: 0,
+              radiusKm: 3,
+              maxWave: 4,
+              canExpand: true,
+              lastWaveAt: new Date().toISOString(),
+              isVerified: true,
+              flagged: false,
+              flagReasons: [],
+              expiresAt: new Date(Date.now() + 86400000).toISOString(),
+              closedAt: null,
+              createdAt: new Date().toISOString(),
+            },
+            counts: { alerted: 2, accepted: 0, declined: 0, withdrawn: 0 },
+            acceptedDonors: [],
+            nearbyStock: [],
+            waveRadiiKm: [3, 5, 10, 20, 40],
+            registration: {},
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.includes('/api/v1/recurring-registrations/mine')) {
+        return new Response(
+          JSON.stringify({
+            registrations: [
+              {
+                id: 'rec-1',
+                userId: 'user-1',
+                patientFirstName: 'Aarav',
+                patientLastName: 'Mehta',
+                attendeeFirstName: 'Priya',
+                attendeeLastName: 'Mehta',
+                attendeePhone: '+919000000004',
+                conditionType: 'THALASSEMIA',
+                conditionNotes: '',
+                bloodGroup: 'O+',
+                component: 'PRBC',
+                unitsPerCycle: 1,
+                intervalDays: 21,
+                reminderDaysBefore: 3,
+                hospitalName: 'KIMS Kondapur',
+                areaLabel: 'Kondapur',
+                lat: 17.46,
+                lng: 78.36,
+                nextDueDate: '2026-12-18',
+                lastTransfusionDate: null,
+                status: 'ACTIVE',
+                isVerified: true,
+                verifiedByOrg: 'org-1',
+                verifiedOrgName: 'KIMS Blood Centre Kondapur',
+                verifiedAt: new Date().toISOString(),
+                activeCycleRequestId: null,
+                daysUntilDue: 3,
+                nearbyStock: [
+                  {
+                    organizationId: 'org-1',
+                    name: 'KIMS Blood Centre Kondapur',
+                    locality: 'Kondapur',
+                    city: 'Hyderabad',
+                    publicPhone: '+914044885000',
+                    distanceKm: 0.4,
+                    totalUnits: 6,
+                    lastUpdated: new Date().toISOString(),
+                    groups: [{ bloodGroup: 'O+', units: 6 }],
+                  },
+                ],
+                rotatingPoolCount: 4,
+                totalEligibleDonors: 8,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/recurring-registrations') && init?.method === 'POST') {
+        submittedRecurringBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return new Response(JSON.stringify({ registration: { id: 'rec-new', ...submittedRecurringBody } }), {
+          status: 201,
+        });
+      }
+      if (url.includes('/api/v1/blood-requests/mine')) {
+        return new Response(JSON.stringify({ requests: [] }), { status: 200 });
+      }
+      if (url.includes('/api/v1/blood-requests/br-cycle-1')) {
+        return new Response(
+          JSON.stringify({
+            request: {
+              id: 'br-cycle-1',
+              requesterId: 'user-1',
+              patientName: 'Aarav Mehta',
+              bloodGroup: 'O+',
+              component: 'PRBC',
+              unitsNeeded: 1,
+              unitsFulfilled: 0,
+              urgency: 'NORMAL',
+              isSos: false,
+              hospitalName: 'KIMS Kondapur',
+              areaLabel: 'Kondapur',
+              notes: '[THALASSEMIA] Regular unit',
+              status: 'OPEN',
+              wave: 0,
+              radiusKm: 3,
+              maxWave: 4,
+              canExpand: true,
+              lastWaveAt: new Date().toISOString(),
+              isVerified: true,
+              flagged: false,
+              flagReasons: [],
+              expiresAt: new Date(Date.now() + 86400000).toISOString(),
+              closedAt: null,
+              createdAt: new Date().toISOString(),
+            },
+            counts: { alerted: 2, accepted: 0, declined: 0, withdrawn: 0 },
+            acceptedDonors: [],
+            nearbyStock: [],
+            waveRadiiKm: [3, 5, 10, 20, 40],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/profile') && init?.method === 'PUT') {
+        savedDonorBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            profile: {
+              userId: 'user-1',
+              bloodGroup: 'O+',
+              locality: 'Kondapur',
+              city: 'Hyderabad',
+              state: 'Telangana',
+              lat: 17.46,
+              lng: 78.36,
+              isAvailable: true,
+              supportsRecurring: Boolean(savedDonorBody.supportsRecurring),
+              lastDonationDate: null,
+              donationCount: 1,
+              starsCount: 1,
+              tier: 'FIRST_DROP',
+              livesImpacted: 3,
+              eligibility: { isEligible: true, daysSinceLastDonation: null, daysRemaining: 0, nextEligibleDate: null },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/profile')) {
+        return new Response(
+          JSON.stringify({
+            profile: {
+              userId: 'user-1',
+              bloodGroup: 'O+',
+              locality: 'Gachibowli',
+              city: 'Hyderabad',
+              state: 'Telangana',
+              lat: 17.46,
+              lng: 78.36,
+              isAvailable: true,
+              supportsRecurring: Boolean(savedDonorBody?.supportsRecurring),
+              lastDonationDate: null,
+              donationCount: 1,
+              starsCount: 1,
+              tier: 'FIRST_DROP',
+              livesImpacted: 3,
+              eligibility: { isEligible: true, daysSinceLastDonation: null, daysRemaining: 0, nextEligibleDate: null },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/history')) {
+        return new Response(
+          JSON.stringify({
+            donationCount: 1,
+            starsCount: 1,
+            tier: 'FIRST_DROP',
+            livesImpacted: 3,
+            eligibility: { isEligible: true, daysSinceLastDonation: null, daysRemaining: 0, nextEligibleDate: null },
+            records: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/alerts')) {
+        return new Response(JSON.stringify({ alerts: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    // 1. Register a Thalassemia recurring care schedule
+    const regView = renderAt('/recurring/new');
+    fireEvent.change(screen.getByLabelText(/Patient First Name/i), { target: { value: 'Aarav' } });
+    fireEvent.change(screen.getByLabelText(/Patient Last Name/i), { target: { value: 'Mehta' } });
+    fireEvent.change(screen.getByLabelText(/Blood Group/i), { target: { value: 'O+' } });
+    fireEvent.click(screen.getByRole('button', { name: /Every 21 days/i }));
+    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    fireEvent.change(screen.getByLabelText(/Next Transfusion Due Date/i), { target: { value: today } });
+    fireEvent.change(screen.getByLabelText(/Hospital Name/i), { target: { value: 'KIMS Kondapur' } });
+    fireEvent.change(screen.getByPlaceholderText(/Enter a location/i), { target: { value: 'Kondapur' } });
+    const checkboxes = screen.getAllByRole('checkbox');
+    fireEvent.click(checkboxes[checkboxes.length - 1]);
+
+    const saveBtn = screen.getByRole('button', { name: /Save Regular Care Schedule/i });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => expect(submittedRecurringBody).not.toBeNull());
+    expect(submittedRecurringBody).toMatchObject({
+      conditionType: 'THALASSEMIA',
+      bloodGroup: 'O+',
+      component: 'PRBC',
+      intervalDays: 21,
+      hospitalName: 'KIMS Kondapur',
+    });
+    regView.unmount();
+
+    // 2. My Requests shows the schedule card and confirms a cycle in 1 tap
+    const reqView = renderAt('/requests');
+    await waitFor(() => {
+      expect(screen.getByText(/Aarav Mehta/i)).toBeInTheDocument();
+      expect(screen.getByText(/KIMS Blood Centre Kondapur/i)).toBeInTheDocument();
+      expect(screen.getByText(/4 opt-in rotating donors/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Confirm & Request Cycle/i }));
+    await waitFor(() => expect(confirmCycleCalled).toBe(true));
+    reqView.unmount();
+
+    // 3. Donor Hub allows opting in to Regular Transfusion Support
+    renderAt('/donor');
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('Gachibowli')).toBeInTheDocument();
+    });
+    const optInCheckbox = screen.getByRole('checkbox', { name: /Opt in to Regular Transfusion Support/i });
+    fireEvent.click(optInCheckbox);
+    expect(optInCheckbox).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /Save Donor Profile/i }));
+    await waitFor(() => expect(savedDonorBody?.supportsRecurring).toBe(true));
+  });
 });
