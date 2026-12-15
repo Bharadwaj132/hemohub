@@ -1,12 +1,10 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowRight, Building2, CheckCircle2, Clock, Lock, MessageCircle, Phone, PlusCircle, Search, XCircle } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowRight, Building2, PlusCircle, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../api/client';
-import type { BloodRequest, SentContactRequest } from '../api/types';
+import type { BloodRequest } from '../api/types';
 import { UrgencyBadge } from '../components/DonorAlerts';
-import { ChatDrawer } from '../components/ChatDrawer';
 import { useAuth } from '../context/useAuth';
 import { formatTimeAgo, translateComponent, translateStatus } from '../i18n/format';
 import { isSeekerUser } from '../utils/roles';
@@ -86,7 +84,6 @@ function MyBloodRequests() {
 export function RequestsPage() {
   const { t } = useTranslation();
   const { user, refreshUser } = useAuth();
-  const [activeChat, setActiveChat] = useState<{ id: string; title: string } | null>(null);
   const hasSeekerAccess = isSeekerUser(user);
 
   const enableSeeker = useMutation({
@@ -96,13 +93,6 @@ export function RequestsPage() {
         body: JSON.stringify({ addRole: 'SEEKER' }),
       }),
     onSuccess: () => void refreshUser(),
-  });
-
-  const sentQuery = useQuery({
-    queryKey: ['requests', 'sent'],
-    queryFn: () => apiFetch<{ requests: SentContactRequest[] }>('/requests/sent'),
-    enabled: hasSeekerAccess,
-    refetchInterval: 8000,
   });
 
   if (!user) {
@@ -148,131 +138,12 @@ export function RequestsPage() {
             {t('requests.subtitle')}
           </p>
         </div>
-        <Link to="/search" className="hh-btn hh-btn-primary">
+        <Link to="/search" className="hh-btn hh-btn-secondary">
           <Search size={17} /> {t('requests.findDonorsBtn')}
         </Link>
       </div>
 
       <MyBloodRequests />
-
-      <h2 className="hh-section-title">{t('requests.directRequestsTitle')}</h2>
-
-      {sentQuery.isPending ? (
-        <div className="hh-card">{t('requests.loadingRequests')}</div>
-      ) : (sentQuery.data?.requests?.length ?? 0) === 0 ? (
-        <div className="hh-card">
-          <p style={{ marginTop: 0 }}>{t('requests.empty')}</p>
-          <Link to="/search" className="hh-btn hh-btn-secondary">
-            {t('requests.searchNearbyBtn')}
-          </Link>
-        </div>
-      ) : (
-        <div className="hh-grid-2">
-          {sentQuery.data!.requests.map((r) => {
-            const approved = r.status === 'APPROVED' || r.status === 'COMPLETED';
-            return (
-              <div key={r.id} className="hh-card hh-stack">
-                <div className="hh-between">
-                  <div className="hh-row">
-                    <span className="hh-blood-pill">{r.bloodGroup}</span>
-                    <div>
-                      <strong>{r.donorName ?? r.donorAlias}</strong>
-                      <div className="hh-muted" style={{ fontSize: '0.84rem' }}>
-                        {r.donorLocality}, {r.donorCity}
-                      </div>
-                    </div>
-                  </div>
-                  <span
-                    className={`hh-badge ${
-                      approved
-                        ? 'hh-badge-success'
-                        : r.status === 'PENDING'
-                          ? 'hh-badge-warning'
-                          : 'hh-badge-danger'
-                    }`}
-                  >
-                    {approved ? (
-                      <CheckCircle2 size={13} />
-                    ) : r.status === 'PENDING' ? (
-                      <Clock size={13} />
-                    ) : (
-                      <XCircle size={13} />
-                    )}
-                    {translateStatus(r.status, t)}
-                  </span>
-                </div>
-
-                <div style={{ fontSize: '0.9rem' }}>
-                  <div>
-                    <strong>{t('requests.hospitalPrefix')}</strong> {r.hospitalName} (
-                    {t('common.unitCount', { count: r.unitsNeeded })})
-                  </div>
-                  {r.notes && (
-                    <div className="hh-muted" style={{ marginTop: 2 }}>
-                      {r.notes}
-                    </div>
-                  )}
-                </div>
-
-                {approved && !r.donorPhone && r.sharesPhone === false ? (
-                  <div className="hh-alert hh-alert-success hh-between">
-                    <div>
-                      <div style={{ fontWeight: 700 }}>{t('requests.acceptedPrivateTitle')}</div>
-                      <div style={{ fontSize: '0.86rem' }}>{t('requests.acceptedPrivateBody')}</div>
-                    </div>
-                    <button
-                      type="button"
-                      className="hh-btn hh-btn-sm hh-btn-primary"
-                      onClick={() => setActiveChat({ id: r.id, title: `${r.donorName ?? r.donorAlias} · ${r.hospitalName}` })}
-                    >
-                      <MessageCircle size={14} /> {t('requests.openChat')}
-                    </button>
-                  </div>
-                ) : approved && r.donorPhone ? (
-                  <div className="hh-alert hh-alert-success hh-between">
-                    <div>
-                      <div style={{ fontWeight: 700 }}>{t('requests.contactUnlockedTitle')}</div>
-                      <div style={{ fontSize: '0.92rem' }}>{r.donorPhone}</div>
-                    </div>
-                    <div className="hh-row" style={{ flexWrap: 'wrap' }}>
-                      <a href={`tel:${r.donorPhone}`} className="hh-btn hh-btn-sm hh-btn-success">
-                        <Phone size={14} /> {t('common.call')}
-                      </a>
-                      <button
-                        type="button"
-                        className="hh-btn hh-btn-sm hh-btn-primary"
-                        onClick={() =>
-                          setActiveChat({
-                            id: r.id,
-                            title: `${r.donorName ?? r.donorAlias} · ${r.hospitalName}`,
-                          })
-                        }
-                      >
-                        <MessageCircle size={14} /> {t('requests.openChat')}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="hh-alert hh-alert-info">
-                    <Lock size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-                    <span>
-                      {r.status === 'PENDING'
-                        ? t('requests.waitingApproval')
-                        : t('requests.phoneNotAccessible')}
-                    </span>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <ChatDrawer
-        requestId={activeChat?.id ?? null}
-        title={activeChat?.title ?? ''}
-        onClose={() => setActiveChat(null)}
-      />
     </div>
   );
 }

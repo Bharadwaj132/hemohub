@@ -69,6 +69,7 @@ export function RequestTrackerPage() {
   const { request: r, counts, acceptedDonors, nearbyStock, waveRadiiKm } = detailQuery.data;
   const pct = Math.min(100, Math.round((r.unitsFulfilled / r.unitsNeeded) * 100));
   const open = r.status === 'OPEN';
+  const isEmergency = r.urgency === 'CRITICAL' || r.isSos || Boolean(r.isEmergency);
 
   return (
     <div className="hh-page-narrow hh-stack" style={{ gap: 18 }}>
@@ -191,48 +192,58 @@ export function RequestTrackerPage() {
       </section>
 
       {/* Accepted donors */}
-      <section className="hh-card hh-stack">
+      <section id="accepted-donors" className="hh-card hh-stack">
         <strong>{t('tracker.acceptedDonorsTitle')}</strong>
+        <p className="hh-muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+          {isEmergency ? t('tracker.emergencyPrivacyRule') : t('tracker.standardPrivacyRule')}
+        </p>
         {acceptedDonors.length === 0 ? (
           <p className="hh-muted" style={{ margin: 0, fontSize: '0.9rem' }}>
             {open ? t('tracker.waitingDonors') : t('tracker.noDonorsAccepted')}
           </p>
         ) : (
-          acceptedDonors.map((d) => (
-            <div key={d.responseId} className="hh-donor-row">
-              <span className="hh-avatar">{d.name.charAt(0).toUpperCase()}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="hh-row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                  <strong>{d.name}</strong>
-                  <span className="hh-badge hh-badge-danger">{d.bloodGroup}</span>
-                  {d.verifiedDonor && (
-                    <span className="hh-badge hh-badge-success"><ShieldCheck size={12} /> {t('tracker.verifiedDonor')}</span>
+          acceptedDonors.map((d) => {
+            const canShowPhone = isEmergency && d.sharesPhone && Boolean(d.phone);
+            const displayName = canShowPhone ? d.name : d.alias;
+            return (
+              <div key={d.responseId} className="hh-donor-row">
+                <span className="hh-avatar">{displayName.charAt(0).toUpperCase()}</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="hh-row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    <strong>{displayName}</strong>
+                    <span className="hh-badge hh-badge-danger">{d.bloodGroup}</span>
+                    {d.verifiedDonor && (
+                      <span className="hh-badge hh-badge-success"><ShieldCheck size={12} /> {t('tracker.verifiedDonor')}</span>
+                    )}
+                    {canShowPhone && (
+                      <span className="hh-badge hh-badge-info">{t('tracker.consentedEmergencyBadge')}</span>
+                    )}
+                  </div>
+                  <div className="hh-meta">
+                    <span><MapPin size={13} /> {d.locality} · {t('common.kmValue', { km: d.distanceKm })}</span>
+                    <span>{canShowPhone ? d.phone : <><Lock size={12} /> {t('tracker.numberPrivate')}</>}</span>
+                  </div>
+                </div>
+                <div className="hh-row hh-donor-actions">
+                  {canShowPhone && d.phone && (
+                    <a href={`tel:${d.phone}`} className="hh-btn hh-btn-sm hh-btn-success">
+                      <Phone size={14} /> {t('common.call')}
+                    </a>
                   )}
-                </div>
-                <div className="hh-meta">
-                  <span><MapPin size={13} /> {d.locality} · {t('common.kmValue', { km: d.distanceKm })}</span>
-                  <span>{d.sharesPhone ? d.phone : <><Lock size={12} /> {t('tracker.numberPrivate')}</>}</span>
+                  {d.contactRequestId && (
+                    <button
+                      type="button"
+                      className="hh-btn hh-btn-sm hh-btn-secondary"
+                      onClick={() => setChat({ id: d.contactRequestId!, title: `${displayName} · ${r.hospitalName}` })}
+                    >
+                      <MessageCircle size={14} /> {t('donor.chatBtn')}
+                    </button>
+                  )}
+                  <ReportBlock userId={d.donorId} bloodRequestId={r.id} label={displayName} />
                 </div>
               </div>
-              <div className="hh-row hh-donor-actions">
-                {d.phone && (
-                  <a href={`tel:${d.phone}`} className="hh-btn hh-btn-sm hh-btn-success">
-                    <Phone size={14} /> {t('common.call')}
-                  </a>
-                )}
-                {d.contactRequestId && (
-                  <button
-                    type="button"
-                    className="hh-btn hh-btn-sm hh-btn-secondary"
-                    onClick={() => setChat({ id: d.contactRequestId!, title: `${d.name} · ${r.hospitalName}` })}
-                  >
-                    <MessageCircle size={14} /> {t('donor.chatBtn')}
-                  </button>
-                )}
-                <ReportBlock userId={d.donorId} bloodRequestId={r.id} label={d.name} />
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </section>
 

@@ -1,9 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   Award,
   Building2,
   CheckCircle2,
-  Clock,
   Lock,
   MapPin,
   Navigation,
@@ -14,11 +13,10 @@ import {
   Star,
   Unlock,
   UserCheck,
-  X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import {
   BLOOD_GROUPS,
@@ -37,9 +35,7 @@ import { translateApiError, translateComponent } from '../i18n/format';
 
 export function SearchPage() {
   const { t, i18n } = useTranslation();
-  const { user, savePreferredLanguage } = useAuth();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const { savePreferredLanguage } = useAuth();
   const [urlParams, setUrlParams] = useSearchParams();
 
   const [bloodGroup, setBloodGroup] = useState<BloodGroup | ''>(
@@ -68,18 +64,8 @@ export function SearchPage() {
     includeCompatible: true,
   });
 
-  const [activeTab, setActiveTab] = useState<'unified' | 'banks' | 'donors' | 'map'>('unified');
+  const [activeTab, setActiveTab] = useState<'unified' | 'banks' | 'donors' | 'map'>('banks');
   const [dismissedLangPrompt, setDismissedLangPrompt] = useState(() => hasExplicitLanguageChoice());
-
-  // Request Contact Modal state
-  const [requestTarget, setRequestTarget] = useState<DonorSearchResult | null>(null);
-  const [hospitalName, setHospitalName] = useState('');
-  const [unitsNeeded, setUnitsNeeded] = useState(1);
-  const [urgency, setUrgency] = useState<'NORMAL' | 'URGENT'>('URGENT');
-  const [notes, setNotes] = useState('');
-  const [consentChecked, setConsentChecked] = useState(false);
-  const [requestError, setRequestError] = useState<string | null>(null);
-  const [requestSent, setRequestSent] = useState(false);
 
   const searchQuery = useQuery({
     queryKey: ['search', submittedParams],
@@ -110,35 +96,6 @@ export function SearchPage() {
       setAreaText(searchQuery.data.origin.label);
     }
   }, [submittedParams.lat, submittedParams.lng, submittedParams.area, searchQuery.data?.origin.label]);
-
-  const sendContactRequest = useMutation({
-    mutationFn: () =>
-      apiFetch('/requests', {
-        method: 'POST',
-        body: JSON.stringify({
-          donorId: requestTarget!.id,
-          bloodGroup: bloodGroup || requestTarget!.bloodGroup,
-          unitsNeeded,
-          urgency,
-          hospitalName,
-          areaLabel: searchQuery.data?.origin.label ?? areaText,
-          notes,
-          seekerConsentGiven: consentChecked,
-        }),
-      }),
-    onSuccess: () => {
-      setRequestTarget(null);
-      setConsentChecked(false);
-      setNotes('');
-      setRequestError(null);
-      setRequestSent(true);
-      void queryClient.invalidateQueries({ queryKey: ['search'] });
-      void queryClient.invalidateQueries({ queryKey: ['requests'] });
-    },
-    onError: (err) => {
-      setRequestError(translateApiError(err, t, 'errors.sendRequest'));
-    },
-  });
 
   const triggerSearch = (
     override?: Partial<typeof submittedParams>,
@@ -172,16 +129,11 @@ export function SearchPage() {
     triggerSearch({ area: coords.location?.label ?? '', lat: coords.lat, lng: coords.lng });
   };
 
-  const openRequestModal = (donor: DonorSearchResult) => {
-    if (!user) {
-      navigate('/login', { state: { from: `/search?${urlParams.toString()}` } });
-      return;
-    }
-    setRequestError(null);
-    setRequestTarget(donor);
-  };
-
   const data = searchQuery.data;
+  const broadcastParams = new URLSearchParams();
+  if (bloodGroup) broadcastParams.set('bloodGroup', bloodGroup);
+  if (data?.origin.label || areaText) broadcastParams.set('area', data?.origin.label || areaText);
+  const broadcastUrl = `/request/new${broadcastParams.toString() ? `?${broadcastParams.toString()}` : ''}`;
   const suggestedLang = data?.origin.suggestedLang;
   const activeLang = (i18n.language || 'en').split('-')[0] as LanguageCode;
   const showLangSuggestion =
@@ -269,7 +221,7 @@ export function SearchPage() {
 
       <div className="hh-stack" style={{ gap: 8 }}>
         <div style={{ minWidth: 0 }}>
-          <h3 className="hh-result-title">{donor.unlockedName ?? donor.alias}</h3>
+          <h3 className="hh-result-title">{donor.alias}</h3>
           <div className="hh-muted hh-result-location">
             <MapPin size={14} />
             <span>{t('search.areaPrivacyGrid', { locality: donor.locality, city: donor.city })}</span>
@@ -286,51 +238,9 @@ export function SearchPage() {
       </div>
 
       <div className="hh-result-footer">
-        {donor.contactStatus === 'APPROVED' && donor.unlockedPhone ? (
-          <>
-            <span className="hh-badge hh-badge-success">
-              <Unlock size={13} /> {t('search.contactUnlocked')}
-            </span>
-            <div className="hh-result-actions">
-              <a href={`tel:${donor.unlockedPhone}`} className="hh-btn hh-btn-sm hh-btn-success">
-                <Phone size={14} /> {donor.unlockedPhone}
-              </a>
-              <button
-                type="button"
-                className="hh-btn hh-btn-sm hh-btn-secondary"
-                onClick={() => navigate('/requests')}
-              >
-                {t('search.openChat')}
-              </button>
-            </div>
-          </>
-        ) : donor.contactStatus === 'PENDING' ? (
-          <>
-            <span className="hh-badge hh-badge-warning">
-              <Clock size={13} /> {t('search.requestPending')}
-            </span>
-            <button
-              type="button"
-              className="hh-btn hh-btn-sm hh-btn-secondary"
-              onClick={() => navigate('/requests')}
-            >
-              {t('search.trackRequest')}
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="hh-badge hh-badge-neutral">
-              <Lock size={13} /> {t('search.donorProtectedBadge')}
-            </span>
-            <button
-              type="button"
-              className="hh-btn hh-btn-sm hh-btn-primary"
-              onClick={() => openRequestModal(donor)}
-            >
-              <Send size={14} /> {t('search.requestContact')}
-            </button>
-          </>
-        )}
+        <span className="hh-badge hh-badge-neutral">
+          <Lock size={13} /> {t('search.donorProtectedBadge')}
+        </span>
       </div>
     </article>
   );
@@ -374,19 +284,6 @@ export function SearchPage() {
               {t('search.keepEnglish')}
             </button>
           </div>
-        </div>
-      )}
-
-      {requestSent && (
-        <div className="hh-alert hh-alert-success hh-between" role="status">
-          <span>{t('search.requestSentSuccess')}</span>
-          <button
-            type="button"
-            className="hh-btn hh-btn-sm hh-btn-secondary"
-            onClick={() => setRequestSent(false)}
-          >
-            {t('common.dismiss')}
-          </button>
         </div>
       )}
 
@@ -506,6 +403,13 @@ export function SearchPage() {
         <span>{t('search.cooldownNote')}</span>
       </div>
 
+      <div className="hh-alert hh-alert-info hh-between" style={{ fontSize: '0.88rem' }}>
+        <span>{t('search.broadcastNotice')}</span>
+        <Link to={broadcastUrl} className="hh-btn hh-btn-sm hh-btn-primary" style={{ flexShrink: 0 }}>
+          <Send size={14} /> {t('search.broadcastRequestBtn')}
+        </Link>
+      </div>
+
       {searchQuery.isPending ? (
         <div className="hh-card">{t('search.searching')}</div>
       ) : searchQuery.isError ? (
@@ -525,17 +429,17 @@ export function SearchPage() {
             <div className="hh-chips">
               <button
                 type="button"
-                className={`hh-chip ${activeTab === 'unified' ? 'selected' : ''}`}
-                onClick={() => setActiveTab('unified')}
-              >
-                {t('search.tabUnified')} ({data.counts.total})
-              </button>
-              <button
-                type="button"
                 className={`hh-chip ${activeTab === 'banks' ? 'selected' : ''}`}
                 onClick={() => setActiveTab('banks')}
               >
                 {t('search.tabBanks')} ({data.counts.bloodBanks})
+              </button>
+              <button
+                type="button"
+                className={`hh-chip ${activeTab === 'unified' ? 'selected' : ''}`}
+                onClick={() => setActiveTab('unified')}
+              >
+                {t('search.tabUnified')} ({data.counts.total})
               </button>
               <button
                 type="button"
@@ -559,9 +463,17 @@ export function SearchPage() {
           ) : activeTab === 'map' ? (
             <SearchMap origin={data.origin} bloodBanks={data.bloodBanks} donors={data.donors} />
           ) : activeTab === 'banks' ? (
-            <div className="hh-grid-2">{data.bloodBanks.map(renderBankCard)}</div>
+            data.bloodBanks.length === 0 ? (
+              <div className="hh-card">{t('search.noResults')}</div>
+            ) : (
+              <div className="hh-grid-2">{data.bloodBanks.map(renderBankCard)}</div>
+            )
           ) : activeTab === 'donors' ? (
-            <div className="hh-grid-2">{data.donors.map(renderDonorCard)}</div>
+            data.donors.length === 0 ? (
+              <div className="hh-card">{t('search.noResults')}</div>
+            ) : (
+              <div className="hh-grid-2">{data.donors.map(renderDonorCard)}</div>
+            )
           ) : (
             <div className="hh-grid-2">
               {data.unified.map((entry) =>
@@ -573,129 +485,6 @@ export function SearchPage() {
           )}
         </div>
       ) : null}
-
-      {requestTarget && (
-        <div className="hh-backdrop" onClick={() => setRequestTarget(null)}>
-          <div
-            className="hh-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('search.modalAria')}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="hh-between" style={{ marginBottom: 12 }}>
-              <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('search.modalTitle')}</h2>
-              <button
-                type="button"
-                className="hh-icon-btn"
-                onClick={() => setRequestTarget(null)}
-                aria-label={t('common.close')}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <p className="hh-muted" style={{ marginTop: 0, fontSize: '0.9rem' }}>
-              {t('search.modalDescPrefix')} <strong>{requestTarget.alias}</strong> ({requestTarget.bloodGroup}){' '}
-              {t('search.modalDescMid')} <strong>{requestTarget.locality}</strong>. {t('search.modalDescSuffix')}
-            </p>
-
-            {requestError && (
-              <div className="hh-alert hh-alert-danger" style={{ marginBottom: 12 }}>
-                {requestError}
-              </div>
-            )}
-
-            <form
-              className="hh-stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                sendContactRequest.mutate();
-              }}
-            >
-              <div>
-                <label className="hh-label" htmlFor="req-hospital">
-                  {t('search.hospitalLabel')}
-                </label>
-                <input
-                  id="req-hospital"
-                  type="text"
-                  className="hh-input"
-                  placeholder={t('search.hospitalPlaceholder')}
-                  value={hospitalName}
-                  onChange={(e) => setHospitalName(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="hh-grid-2">
-                <div>
-                  <label className="hh-label" htmlFor="req-units">
-                    {t('search.unitsLabel')}
-                  </label>
-                  <input
-                    id="req-units"
-                    type="number"
-                    min={1}
-                    max={6}
-                    className="hh-input"
-                    value={unitsNeeded}
-                    onChange={(e) => setUnitsNeeded(Number(e.target.value))}
-                  />
-                </div>
-                <div>
-                  <label className="hh-label" htmlFor="req-urgency">
-                    {t('search.urgencyLabel')}
-                  </label>
-                  <select
-                    id="req-urgency"
-                    className="hh-select"
-                    value={urgency}
-                    onChange={(e) => setUrgency(e.target.value as 'NORMAL' | 'URGENT')}
-                  >
-                    <option value="URGENT">{t('search.urgencyUrgent')}</option>
-                    <option value="NORMAL">{t('search.urgencyNormal')}</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="hh-label" htmlFor="req-notes">
-                  {t('search.notesLabel')}
-                </label>
-                <textarea
-                  id="req-notes"
-                  className="hh-textarea"
-                  placeholder={t('search.notesPlaceholder')}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-              </div>
-
-              <label className="hh-row" style={{ alignItems: 'flex-start', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={consentChecked}
-                  onChange={(e) => setConsentChecked(e.target.checked)}
-                  required
-                />
-                <span style={{ fontSize: '0.88rem' }}>
-                  {t('search.consentText')}
-                </span>
-              </label>
-
-              <button
-                type="submit"
-                className="hh-btn hh-btn-primary"
-                disabled={sendContactRequest.isPending || !consentChecked}
-              >
-                <Send size={16} />{' '}
-                {sendContactRequest.isPending ? t('search.sendingRequestBtn') : t('search.sendRequestBtn')}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

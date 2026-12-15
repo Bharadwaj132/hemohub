@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import { closePool, getPool } from './pool';
 import { roundPrivacyCoord } from '../services/geo';
 import { computeStarTier } from '../services/cooldown';
@@ -672,29 +671,43 @@ export async function seedDatabase(): Promise<void> {
       }
     }
 
-    // 5. One initial pending Contact Request from Seeker -> Ravi Teja (+919000000101) for instant demo
-    const demoToken = crypto.randomBytes(16).toString('hex');
-    const demoRequestId = '33333333-3333-4333-8333-333333330001';
+    // 5. One initial open broadcast blood request near Kondapur alerting eligible donors
+    const demoBloodRequestId = '33333333-3333-4333-8333-333333330101';
+    const demoResponseId = '33333333-3333-4333-8333-333333330201';
     await client.query(
-      `INSERT INTO contact_requests (
-        id, seeker_id, donor_id, blood_group, units_needed, urgency, hospital_name,
-        area_label, notes, status, approval_token, seeker_consent_given, expires_at
-      ) VALUES ($1,$2,$3,'O+',1,'URGENT','KIMS Kondapur','Kondapur','Need 1 unit O+ for scheduled morning surgery','PENDING',$4,true, NOW() + INTERVAL '24 hours')
+      `INSERT INTO blood_requests (
+        id, requester_id, patient_name, patient_first_name, patient_last_name,
+        attendee_first_name, attendee_last_name, attendee_phone, required_date,
+        blood_group, component, units_needed, urgency, is_sos,
+        hospital_name, area_label, lat, lng, notes, status, wave, is_verified
+      ) VALUES (
+        $1, $2, 'Suresh Rao', 'Suresh', 'Rao',
+        'Arjun', 'Verma', '+919000000004', CURRENT_DATE,
+        'O+', 'PRBC', 2, 'CRITICAL', FALSE,
+        'KIMS Kondapur', 'Kondapur', 17.4625, 78.3575,
+        'Emergency surgery requirement in ICU ward', 'OPEN', 0, TRUE
+      )
       ON CONFLICT (id) DO NOTHING`,
-      [demoRequestId, seekerId, FEATURED_DONORS[0].id, demoToken],
+      [demoBloodRequestId, seekerId],
+    );
+
+    await client.query(
+      `INSERT INTO blood_request_responses (
+        id, request_id, donor_id, wave, distance_km, status, contact_share_consent
+      ) VALUES ($1, $2, $3, 0, 0.2, 'ALERTED', FALSE)
+      ON CONFLICT (request_id, donor_id) DO NOTHING`,
+      [demoResponseId, demoBloodRequestId, FEATURED_DONORS[0].id],
     );
 
     await client.query(
       `INSERT INTO notifications (user_id, recipient_phone, channel, kind, title, body, action_url, metadata)
        VALUES
-         ($1, $2, 'IN_APP', 'CONTACT_REQUEST', 'New Blood Contact Request (O+)', 'Arjun Verma requested your contact for KIMS Kondapur (URGENT). Approve to unlock contact.', $3, $4),
-         ($1, $2, 'WHATSAPP_SIM', 'CONTACT_REQUEST', 'WhatsApp Alert: Hemohub Request', 'URGENT O+ request at KIMS Kondapur. Tap link to approve or decline: /consent/' || $5, $3, $4)`,
+         ($1, $2, 'IN_APP', 'BLOOD_REQUEST_ALERT', 'CRITICAL: O+ emergency blood needed 0.2 km away', '2 unit(s) at KIMS Kondapur. Open Hemohub to accept via private chat or optional consented contact share.', '/donor', $3),
+         ($1, $2, 'SMS_SIM', 'BLOOD_REQUEST_ALERT', 'CRITICAL: O+ emergency blood needed 0.2 km away', '2 unit(s) at KIMS Kondapur. Open Hemohub (/donor) to respond — contact is shared only with explicit consent.', '/donor', $3)`,
       [
         FEATURED_DONORS[0].id,
         FEATURED_DONORS[0].phone,
-        `/consent/${demoToken}`,
-        JSON.stringify({ requestId: demoRequestId, bloodGroup: 'O+' }),
-        demoToken,
+        JSON.stringify({ bloodRequestId: demoBloodRequestId, bloodGroup: 'O+' }),
       ],
     );
 

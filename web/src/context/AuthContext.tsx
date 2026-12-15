@@ -70,7 +70,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (msg.payload?.title) setLiveBanner(msg.payload.title);
           void queryClient.invalidateQueries({ queryKey: ['notifications'] });
           void refreshUser();
-        } else if (msg.type === 'request:updated') {
+        } else if (msg.type === 'request:updated' || msg.type === 'blood-request:updated') {
+          void queryClient.invalidateQueries({ queryKey: ['blood-request'] });
+          void queryClient.invalidateQueries({ queryKey: ['blood-requests'] });
+          void queryClient.invalidateQueries({ queryKey: ['feed'] });
           void queryClient.invalidateQueries({ queryKey: ['requests'] });
           void queryClient.invalidateQueries({ queryKey: ['search'] });
           void queryClient.invalidateQueries({ queryKey: ['donor'] });

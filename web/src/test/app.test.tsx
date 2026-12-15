@@ -133,23 +133,34 @@ describe('Hemohub PWA UI', () => {
       expect(screen.getByText('KIMS Blood Centre Kondapur')).toBeInTheDocument();
     });
 
+    // Blood Banks tab is active by default on Find Blood page
+    expect(screen.getByRole('button', { name: /Blood Banks \(1\)/i })).toHaveClass('selected');
     expect(screen.getByText('+914044885000')).toBeInTheDocument();
-    expect(screen.getByText('Verified Donor (R. T.) #2222')).toBeInTheDocument();
-    expect(screen.getByText(/Contact Hidden Until Donor Approves/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Request Contact/i })).toBeInTheDocument();
+    expect(screen.queryByText('Verified Donor (R. T.) #2222')).not.toBeInTheDocument();
 
-    // Switch to Telugu and verify search filters, badges, and buttons are translated consistently
+    // Switch to Unified Ranked to verify both Blood Banks and Donor cards together
+    fireEvent.click(screen.getByRole('button', { name: /Unified Ranked \(2\)/i }));
+    expect(screen.getByText('Verified Donor (R. T.) #2222')).toBeInTheDocument();
+    expect(screen.getByText(/Contact Protected · Notified via Blood Request/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Request Contact/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Submit Blood Request/i })).toHaveAttribute(
+      'href',
+      '/request/new?bloodGroup=O%2B&area=Kondapur%2C+Hyderabad',
+    );
+
+    // Switch to Telugu and verify search filters, badges, and broadcast CTA are translated consistently
     const langSelect = document.getElementById('lang-select') as HTMLSelectElement;
     fireEvent.change(langSelect, { target: { value: 'te' } });
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /కాంటాక్ట్ అభ్యర్థించండి/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /రక్త అభ్యర్థన పంపండి/i })).toBeInTheDocument();
     });
     expect(screen.getByText('బ్లడ్ బ్యాంక్')).toBeInTheDocument();
     expect(screen.getByText('బ్లడ్ బ్యాంక్ పబ్లిక్ ఫోన్')).toBeInTheDocument();
     expect(screen.getByText('అర్హులైన దాత')).toBeInTheDocument();
-    expect(screen.getByText(/దాత అనుమతి వరకు ఫోన్ గోప్యం/i)).toBeInTheDocument();
+    expect(screen.getByText(/కాంటాక్ట్ గోప్యం · రక్త అభ్యర్థన ద్వారా అలర్ట్/i)).toBeInTheDocument();
     expect(screen.getByText('దిశలు')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Request Contact/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /కాంటాక్ట్ అభ్యర్థించండి/i })).not.toBeInTheDocument();
   });
 
   it('shows localized 90-day cooldown banner and tier in Donor Hub across English and Kannada', async () => {
@@ -220,8 +231,8 @@ describe('Hemohub PWA UI', () => {
           { status: 200 },
         );
       }
-      if (url.includes('/api/v1/requests/received')) {
-        return new Response(JSON.stringify({ requests: [] }), { status: 200 });
+      if (url.includes('/api/v1/donor/alerts')) {
+        return new Response(JSON.stringify({ alerts: [] }), { status: 200 });
       }
       return new Response(JSON.stringify({}), { status: 200 });
     });
@@ -589,5 +600,173 @@ describe('Hemohub PWA UI', () => {
     await waitFor(() => {
       expect(screen.queryByRole('complementary', { name: /Main navigation/i })).not.toBeInTheDocument();
     });
+  });
+
+  it('allows contact sharing in Donor Hub only on emergency alerts and requires explicit consent', async () => {
+    window.localStorage.setItem('hemohub_access_token', 'fake-jwt-for-test');
+    const respondPayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
+
+    const nonEmergencyAlert = {
+      responseId: 'resp-1',
+      responseStatus: 'ALERTED',
+      distanceKm: 1.2,
+      contactRequestId: null,
+      alertedAt: new Date().toISOString(),
+      requesterName: 'Sita',
+      request: {
+        id: 'br-normal',
+        requesterId: 'seeker-1',
+        patientName: 'Ramesh Rao',
+        bloodGroup: 'O+',
+        component: 'WB',
+        unitsNeeded: 1,
+        unitsFulfilled: 0,
+        urgency: 'URGENT',
+        isSos: false,
+        hospitalName: 'Apollo Planned Wing',
+        areaLabel: 'Kondapur',
+        notes: '',
+        status: 'OPEN',
+        wave: 0,
+        radiusKm: 3,
+        maxWave: 4,
+        canExpand: true,
+        lastWaveAt: new Date().toISOString(),
+        isVerified: true,
+        flagged: false,
+        flagReasons: [],
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        closedAt: null,
+        createdAt: new Date().toISOString(),
+      },
+    };
+
+    const emergencyAlert = {
+      responseId: 'resp-2',
+      responseStatus: 'ALERTED',
+      distanceKm: 0.5,
+      contactRequestId: null,
+      alertedAt: new Date().toISOString(),
+      requesterName: 'Arjun',
+      request: {
+        id: 'br-emerg',
+        requesterId: 'seeker-2',
+        patientName: 'Vikram Nair',
+        bloodGroup: 'O+',
+        component: 'PRBC',
+        unitsNeeded: 2,
+        unitsFulfilled: 0,
+        urgency: 'CRITICAL',
+        isSos: false,
+        hospitalName: 'KIMS ICU Trauma',
+        areaLabel: 'Kondapur',
+        notes: 'Emergency surgery',
+        status: 'OPEN',
+        wave: 2,
+        radiusKm: 10,
+        maxWave: 4,
+        canExpand: true,
+        lastWaveAt: new Date().toISOString(),
+        isVerified: true,
+        flagged: false,
+        flagReasons: [],
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        closedAt: null,
+        createdAt: new Date().toISOString(),
+      },
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/v1/me')) {
+        return new Response(
+          JSON.stringify({
+            id: 'donor-1',
+            phone: '+919000000101',
+            fullName: 'Ravi Teja',
+            roles: ['DONOR'],
+            preferredLanguage: 'en',
+            organizations: [],
+            unreadNotifications: 0,
+            hasDonorProfile: true,
+            donorBloodGroup: 'O+',
+            donorAvailable: true,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/profile')) {
+        return new Response(
+          JSON.stringify({
+            profile: {
+              userId: 'donor-1',
+              bloodGroup: 'O+',
+              locality: 'Kondapur',
+              city: 'Hyderabad',
+              state: 'Telangana',
+              lat: 17.46,
+              lng: 78.36,
+              isAvailable: true,
+              lastDonationDate: null,
+              donationCount: 4,
+              starsCount: 4,
+              tier: 'BRONZE_LIFESAVER',
+              livesImpacted: 12,
+              eligibility: { isEligible: true, daysSinceLastDonation: null, daysRemaining: 0, nextEligibleDate: null },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/history')) {
+        return new Response(
+          JSON.stringify({
+            donationCount: 4,
+            starsCount: 4,
+            tier: 'BRONZE_LIFESAVER',
+            livesImpacted: 12,
+            eligibility: { isEligible: true, daysSinceLastDonation: null, daysRemaining: 0, nextEligibleDate: null },
+            records: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/donor/alerts')) {
+        return new Response(JSON.stringify({ alerts: [nonEmergencyAlert, emergencyAlert] }), { status: 200 });
+      }
+      if (url.includes('/respond') && init?.method === 'POST') {
+        respondPayloads.push({ url, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+        return new Response(JSON.stringify({ status: 'ACCEPTED_SHARE', contactRequestId: 'cr-1' }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    renderAt('/donor');
+    await waitFor(() => {
+      expect(screen.getByText(/Apollo Planned Wing/i)).toBeInTheDocument();
+      expect(screen.getByText(/KIMS ICU Trauma/i)).toBeInTheDocument();
+    });
+
+    // Non-emergency request MUST show privacy notice & chat-only option (no share button)
+    expect(screen.getByText(/Non-emergency request — your contact details stay private/i)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Accept & Share Contact/i })).toHaveLength(1);
+
+    // Emergency request requires checking explicit consent box before confirming share
+    fireEvent.click(screen.getByRole('button', { name: /Accept & Share Contact/i }));
+    const confirmBtn = screen.getByRole('button', { name: /Confirm & Share Contact/i });
+    expect(confirmBtn).toBeDisabled();
+
+    const consentCheckbox = screen.getByRole('checkbox', {
+      name: /explicitly consent to share my name and mobile number/i,
+    });
+    fireEvent.click(consentCheckbox);
+    expect(confirmBtn).toBeEnabled();
+
+    fireEvent.click(confirmBtn);
+    await waitFor(() => {
+      expect(respondPayloads).toHaveLength(1);
+    });
+    expect(respondPayloads[0].url).toContain('/blood-requests/br-emerg/respond');
+    expect(respondPayloads[0].body).toEqual({ action: 'SHARE', contactShareConsent: true });
   });
 });

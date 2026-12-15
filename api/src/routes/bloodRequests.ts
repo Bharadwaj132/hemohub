@@ -13,9 +13,11 @@ import {
   canExpand,
   expandWave,
   findNearbyStock,
+  isEmergencyRequest,
   loadRequest,
   maxAllowedWave,
   MAX_WAVE,
+  notifyNearbyEligibleDonorsOnSubmit,
   WAVE_RADII_KM,
   type BloodRequestRow,
 } from '../services/matching';
@@ -60,6 +62,7 @@ const SosSchema = z.object({
 
 const RespondSchema = z.object({
   action: z.enum(['SHARE', 'PRIVATE', 'DECLINE', 'WITHDRAW']),
+  contactShareConsent: z.boolean().optional(),
 });
 
 const ReportSchema = z.object({
@@ -101,6 +104,7 @@ function serialize(r: BloodRequestRow) {
     unitsFulfilled: r.units_fulfilled,
     urgency: r.urgency,
     isSos: r.is_sos,
+    isEmergency: isEmergencyRequest(r),
     hospitalName: r.hospital_name,
     areaLabel: r.area_label,
     notes: r.notes,
@@ -187,13 +191,14 @@ async function buildDetail(r: BloodRequestRow) {
     wave: number;
     distance_km: number;
     status: string;
+    contact_share_consent: boolean;
     contact_request_id: string | null;
     responded_at: string | null;
     verified_donor: boolean;
   }>(
     `SELECT brr.id, brr.donor_id, u.full_name AS donor_name, u.phone AS donor_phone,
             dp.blood_group, dp.locality, brr.wave, brr.distance_km, brr.status,
-            brr.contact_request_id, brr.responded_at,
+            brr.contact_share_consent, brr.contact_request_id, brr.responded_at,
             EXISTS (SELECT 1 FROM donation_records d WHERE d.donor_id = brr.donor_id AND d.verified = TRUE) AS verified_donor
      FROM blood_request_responses brr
      JOIN users u ON u.id = brr.donor_id
@@ -203,20 +208,23 @@ async function buildDetail(r: BloodRequestRow) {
     [r.id],
   );
 
+  const emergency = isEmergencyRequest(r);
   const counts = { alerted: 0, accepted: 0, declined: 0, withdrawn: 0 };
   const acceptedDonors = [];
   for (const row of responses.rows) {
     counts.alerted++;
     if (row.status === 'ACCEPTED_SHARE' || row.status === 'ACCEPTED_PRIVATE') {
       counts.accepted++;
-      const shares = row.status === 'ACCEPTED_SHARE';
+      const shares = emergency && row.status === 'ACCEPTED_SHARE' && Boolean(row.contact_share_consent);
+      const alias = maskDonorAlias(row.donor_id, row.donor_name);
       acceptedDonors.push({
         responseId: row.id,
         donorId: row.donor_id,
-        alias: maskDonorAlias(row.donor_id, row.donor_name),
-        name: row.donor_name || 'Donor',
+        alias,
+        name: shares ? row.donor_name || alias : alias,
         phone: shares ? row.donor_phone : null,
         sharesPhone: shares,
+        contactConsented: shares,
         bloodGroup: row.blood_group,
         locality: row.locality,
         distanceKm: row.distance_km,
@@ -277,13 +285,15 @@ bloodRequestsRouter.post('/blood-requests', requireAuth, async (req, res, next) 
       isSos: false,
       ...coords,
     });
-    const alerted = await alertDonorsUpToWave(r, 0);
+    const { alerted, centresAlerted } = await notifyNearbyEligibleDonorsOnSubmit(r);
     await recordAudit(req.user!.id, 'blood_request.created', 'blood_request', r.id, {
       bloodGroup: r.blood_group,
+      urgency: r.urgency,
+      alerted,
       flagged: r.flagged,
     });
     const detail = await buildDetail((await loadRequest(r.id))!);
-    res.status(201).json({ ...detail, alerted });
+    res.status(201).json({ ...detail, alerted, centresAlerted });
   } catch (err) {
     if (zodError(res, err, 'Invalid blood request')) return;
     next(err);
@@ -585,7 +595,7 @@ bloodRequestsRouter.get('/donor/alerts', requireAuth, async (req, res, next) => 
 
 bloodRequestsRouter.post('/blood-requests/:id/respond', requireAuth, async (req, res, next) => {
   try {
-    const { action } = RespondSchema.parse(req.body);
+    const { action, contactShareConsent } = RespondSchema.parse(req.body);
     const donorId = req.user!.id;
     const r = await loadRequest(String(req.params.id));
     if (!r) {
@@ -599,6 +609,22 @@ bloodRequestsRouter.post('/blood-requests/:id/respond', requireAuth, async (req,
     if (r.status !== 'OPEN' && action !== 'WITHDRAW') {
       res.status(409).json({ error: 'This request is closed.' });
       return;
+    }
+
+    const emergency = isEmergencyRequest(r);
+    if (action === 'SHARE') {
+      if (!emergency) {
+        res.status(403).json({
+          error: 'Donor contact details can only be shared for critical or SOS emergency requests. Use private chat instead.',
+        });
+        return;
+      }
+      if (contactShareConsent !== true) {
+        res.status(400).json({
+          error: 'Explicit consent is required to share your contact details with the requester.',
+        });
+        return;
+      }
     }
 
     const profileRes = await query<{
@@ -645,20 +671,20 @@ bloodRequestsRouter.post('/blood-requests/:id/respond', requireAuth, async (req,
       }
       if (!existing) {
         const ins = await query<{ id: string; status: string; contact_request_id: string | null }>(
-          `INSERT INTO blood_request_responses (request_id, donor_id, wave, distance_km, status, self_initiated)
-           VALUES ($1,$2,$3,$4,'ALERTED',TRUE) RETURNING id, status, contact_request_id`,
+          `INSERT INTO blood_request_responses (request_id, donor_id, wave, distance_km, status, self_initiated, contact_share_consent)
+           VALUES ($1,$2,$3,$4,'ALERTED',TRUE,FALSE) RETURNING id, status, contact_request_id`,
           [r.id, donorId, r.wave, haversineKm(r.lat, r.lng, profile.lat, profile.lng)],
         );
         existing = ins.rows[0];
       }
 
-      const share = action === 'SHARE';
+      const share = action === 'SHARE' && emergency && contactShareConsent === true;
       const contactRequestId = await withTransaction(async (client) => {
         const cr = await client.query<{ id: string }>(
           `INSERT INTO contact_requests (
             seeker_id, donor_id, blood_group, units_needed, urgency, hospital_name, area_label, notes,
-            status, approval_token, seeker_consent_given, responded_at, expires_at, blood_request_id, share_phone
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'APPROVED',$9,true,NOW(),$10::timestamptz + INTERVAL '24 hours',$11,$12)
+            status, approval_token, seeker_consent_given, responded_at, expires_at, blood_request_id, share_phone, contact_share_consent
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'APPROVED',$9,true,NOW(),$10::timestamptz + INTERVAL '24 hours',$11,$12,$12)
           RETURNING id`,
           [
             r.requester_id,
@@ -676,22 +702,31 @@ bloodRequestsRouter.post('/blood-requests/:id/respond', requireAuth, async (req,
           ],
         );
         await client.query(
-          `UPDATE blood_request_responses SET status = $1, responded_at = NOW(), contact_request_id = $2 WHERE id = $3`,
-          [share ? 'ACCEPTED_SHARE' : 'ACCEPTED_PRIVATE', cr.rows[0].id, existing!.id],
+          `UPDATE blood_request_responses
+           SET status = $1, contact_share_consent = $2, responded_at = NOW(), contact_request_id = $3
+           WHERE id = $4`,
+          [share ? 'ACCEPTED_SHARE' : 'ACCEPTED_PRIVATE', share, cr.rows[0].id, existing!.id],
         );
         return cr.rows[0].id;
       });
 
-      const donorLabel = req.user!.fullName || 'A donor';
+      const donorLabel = share
+        ? req.user!.fullName || maskDonorAlias(donorId, req.user!.fullName)
+        : maskDonorAlias(donorId, req.user!.fullName);
       await notifyRequester(
         r,
-        `${donorLabel} can donate ${profile.blood_group} for you`,
         share
-          ? `They shared their number. Open your request to call or chat.`
-          : `They chose chat only (number private). Open your request to chat.`,
+          ? `${donorLabel} can donate ${profile.blood_group} for your emergency request`
+          : `${donorLabel} can donate ${profile.blood_group} for you`,
+        share
+          ? 'They explicitly consented to share their contact details. Open your request to call or chat.'
+          : 'Contact details stay hidden — coordinate safely via in-app chat.',
         'BLOOD_REQUEST_ACCEPTED',
       );
-      await recordAudit(donorId, `blood_request.accept_${share ? 'share' : 'private'}`, 'blood_request', r.id);
+      await recordAudit(donorId, `blood_request.accept_${share ? 'share' : 'private'}`, 'blood_request', r.id, {
+        emergency,
+        contactShareConsent: share,
+      });
       res.json({ status: share ? 'ACCEPTED_SHARE' : 'ACCEPTED_PRIVATE', contactRequestId });
       return;
     }
@@ -699,8 +734,8 @@ bloodRequestsRouter.post('/blood-requests/:id/respond', requireAuth, async (req,
     if (action === 'DECLINE') {
       if (!existing) {
         await query(
-          `INSERT INTO blood_request_responses (request_id, donor_id, wave, status, self_initiated, responded_at)
-           VALUES ($1,$2,$3,'DECLINED',TRUE,NOW())`,
+          `INSERT INTO blood_request_responses (request_id, donor_id, wave, status, self_initiated, responded_at, contact_share_consent)
+           VALUES ($1,$2,$3,'DECLINED',TRUE,NOW(),FALSE)`,
           [r.id, donorId, r.wave],
         );
       } else if (existing.status === 'ALERTED') {
@@ -719,10 +754,17 @@ bloodRequestsRouter.post('/blood-requests/:id/respond', requireAuth, async (req,
       return;
     }
     await withTransaction(async (client) => {
-      await client.query(`UPDATE blood_request_responses SET status = 'WITHDRAWN', responded_at = NOW() WHERE id = $1`, [existing!.id]);
+      await client.query(
+        `UPDATE blood_request_responses
+         SET status = 'WITHDRAWN', contact_share_consent = FALSE, responded_at = NOW()
+         WHERE id = $1`,
+        [existing!.id],
+      );
       if (existing!.contact_request_id) {
         await client.query(
-          `UPDATE contact_requests SET status = 'REVOKED', updated_at = NOW() WHERE id = $1 AND status = 'APPROVED'`,
+          `UPDATE contact_requests
+           SET status = 'REVOKED', share_phone = FALSE, contact_share_consent = FALSE, updated_at = NOW()
+           WHERE id = $1 AND status = 'APPROVED'`,
           [existing!.contact_request_id],
         );
       }

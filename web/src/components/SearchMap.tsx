@@ -1,9 +1,67 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Map as MapLibreMap, Marker, NavigationControl, Popup } from 'maplibre-gl';
+import {
+  LngLatBounds,
+  Map as MapLibreMap,
+  Marker,
+  NavigationControl,
+  Popup,
+  setWorkerUrl,
+  type StyleSpecification,
+} from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { Building2, MapPin, UserCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { BloodBankResult, DonorSearchResult, ResolvedLocation } from '../api/types';
+
+let workerConfigured = false;
+
+function ensureWorkerConfigured() {
+  if (!workerConfigured && typeof window !== 'undefined' && typeof setWorkerUrl === 'function') {
+    setWorkerUrl(maplibreWorkerUrl);
+    workerConfigured = true;
+  }
+}
+
+const OPENSTREETMAP_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {
+    osm: {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+    },
+  },
+  layers: [
+    {
+      id: 'osm-tiles',
+      type: 'raster',
+      source: 'osm',
+      minzoom: 0,
+      maxzoom: 20,
+    },
+  ],
+};
+
+const OPENFREEMAP_FALLBACK_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+
+function createPopupContent(title: string, lines: string[]): HTMLDivElement {
+  const root = document.createElement('div');
+  const heading = document.createElement('strong');
+  heading.textContent = title;
+  root.appendChild(heading);
+
+  for (const line of lines) {
+    const row = document.createElement('div');
+    row.textContent = line;
+    row.style.marginTop = '2px';
+    root.appendChild(row);
+  }
+  return root;
+}
 
 interface SearchMapProps {
   origin: ResolvedLocation;
@@ -14,67 +72,134 @@ interface SearchMapProps {
 export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
   const { t, i18n } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [mapFailed, setMapFailed] = useState(false);
+  const mapKey = `${origin.lat}:${origin.lng}:${bloodBanks.length}:${donors.length}`;
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const mapFailed = failedKey === mapKey;
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    if (!el || mapFailed) return;
 
+    let active = true;
     let map: MapLibreMap | null = null;
+    let observer: ResizeObserver | null = null;
+    let usedFallback = false;
+    let osmTileErrors = 0;
+    let hasLoadedTile = false;
+
     try {
+      ensureWorkerConfigured();
       map = new MapLibreMap({
         container: el,
-        style: 'https://tiles.openfreemap.org/styles/liberty',
+        style: OPENSTREETMAP_STYLE,
         center: [origin.lng, origin.lat],
-        zoom: 11.5,
+        zoom: 13,
       });
 
-      map.addControl(new NavigationControl(), 'top-right');
+      map.addControl(new NavigationControl({ showCompass: true }), 'top-right');
+
+      const bounds = new LngLatBounds([origin.lng, origin.lat], [origin.lng, origin.lat]);
+      let hasNearbyPoint = false;
 
       // Origin marker
       new Marker({ color: '#0B57D0' })
         .setLngLat([origin.lng, origin.lat])
-        .setPopup(new Popup().setText(t('map.popupOrigin', { label: origin.label })))
+        .setPopup(
+          new Popup({ offset: 18 }).setDOMContent(
+            createPopupContent(t('map.popupOrigin', { label: origin.label }), []),
+          ),
+        )
         .addTo(map);
 
       for (const bank of bloodBanks) {
+        if (bank.distanceKm <= 15) {
+          bounds.extend([bank.lng, bank.lat]);
+          hasNearbyPoint = true;
+        }
         new Marker({ color: '#B91C1C' })
           .setLngLat([bank.lng, bank.lat])
           .setPopup(
-            new Popup().setHTML(
-              `<strong>${bank.name}</strong><br/>${t('common.kmValue', { km: bank.distanceKm })} · ${t('map.popupBank', { units: bank.matchingUnits })}<br/>${bank.publicPhone}`,
+            new Popup({ offset: 18 }).setDOMContent(
+              createPopupContent(bank.name, [
+                `${t('common.kmValue', { km: bank.distanceKm })} · ${t('map.popupBank', { units: bank.matchingUnits })}`,
+                bank.publicPhone,
+              ]),
             ),
           )
           .addTo(map);
       }
 
       for (const donor of donors) {
+        if (donor.distanceKm <= 15) {
+          bounds.extend([donor.lng, donor.lat]);
+          hasNearbyPoint = true;
+        }
         new Marker({ color: '#00696D' })
           .setLngLat([donor.lng, donor.lat])
           .setPopup(
-            new Popup().setHTML(
-              `<strong>${donor.alias} (${donor.bloodGroup})</strong><br/>${t('common.approxKmValue', { km: donor.distanceKm })} · ${donor.locality}<br/>${t('map.popupDonorHidden')}`,
+            new Popup({ offset: 18 }).setDOMContent(
+              createPopupContent(`${donor.alias} (${donor.bloodGroup})`, [
+                `${t('common.approxKmValue', { km: donor.distanceKm })} · ${donor.locality}`,
+                t('map.popupDonorHidden'),
+              ]),
             ),
           )
           .addTo(map);
       }
 
-      map.on('error', () => {
-        setMapFailed(true);
+      if (hasNearbyPoint) {
+        map.fitBounds(bounds, { padding: 52, maxZoom: 13.5, duration: 0 });
+      }
+
+      map.on('sourcedata', (ev) => {
+        if (ev.isSourceLoaded) {
+          hasLoadedTile = true;
+        }
       });
+
+      map.on('error', (ev) => {
+        if (!active) return;
+        const sourceId = (ev as { sourceId?: string }).sourceId;
+        const message = ev.error instanceof Error ? ev.error.message : '';
+
+        if (!usedFallback && sourceId === 'osm') {
+          osmTileErrors += 1;
+          if (osmTileErrors >= 3 && !hasLoadedTile) {
+            usedFallback = true;
+            map?.setStyle(OPENFREEMAP_FALLBACK_STYLE);
+          }
+          return;
+        }
+
+        if (message.includes('Failed to initialize WebGL') || (usedFallback && !hasLoadedTile)) {
+          setFailedKey(mapKey);
+        }
+      });
+
+      if (typeof ResizeObserver !== 'undefined') {
+        observer = new ResizeObserver(() => {
+          map?.resize();
+        });
+        observer.observe(el);
+      }
     } catch {
-      setMapFailed(true);
+      if (active) {
+        setFailedKey(mapKey);
+      }
     }
 
     return () => {
+      active = false;
+      observer?.disconnect();
       map?.remove();
+      el.replaceChildren();
     };
-  }, [origin.lat, origin.lng, origin.label, bloodBanks, donors, i18n.language, t]);
+  }, [origin.lat, origin.lng, origin.label, bloodBanks, donors, i18n.language, mapFailed, mapKey, t]);
 
   return (
-    <div className="hh-stack">
-      <div className="hh-row hh-between" style={{ fontSize: '0.86rem' }}>
-        <span className="hh-row" style={{ gap: 14, flexWrap: 'wrap' }}>
+    <div className="hh-map-shell">
+      <div className="hh-row hh-between hh-map-legend">
+        <span className="hh-row" style={{ gap: '8px 14px', flexWrap: 'wrap' }}>
           <span className="hh-row" style={{ gap: 6 }}>
             <MapPin size={16} color="#0B57D0" /> {t('map.originLabel', { label: origin.label })}
           </span>
@@ -88,7 +213,7 @@ export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
       </div>
 
       {mapFailed ? (
-        <div className="hh-card-tinted">
+        <div key="map-fallback" className="hh-card-tinted">
           <p style={{ margin: '0 0 12px', fontWeight: 600 }}>
             {t('map.radarFallbackTitle')}
           </p>
@@ -120,7 +245,12 @@ export function SearchMap({ origin, bloodBanks, donors }: SearchMapProps) {
           </div>
         </div>
       ) : (
-        <div ref={containerRef} className="hh-map-canvas" />
+        <div
+          key="map-canvas"
+          ref={containerRef}
+          className="hh-map-canvas"
+          data-testid="search-map-canvas"
+        />
       )}
     </div>
   );

@@ -83,7 +83,7 @@ export interface DonorSearchResult {
   donationCount: number;
   starsCount: number;
   tier: string;
-  contactStatus: 'HIDDEN' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVOKED' | 'COMPLETED';
+  contactStatus: 'PROTECTED' | 'HIDDEN' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVOKED' | 'COMPLETED';
   contactRequestId: string | null;
   unlockedPhone: string | null;
   unlockedName: string | null;
@@ -233,6 +233,7 @@ export interface BloodRequest {
   unitsFulfilled: number;
   urgency: RequestUrgency;
   isSos: boolean;
+  isEmergency?: boolean;
   hospitalName: string;
   areaLabel: string;
   notes: string;
@@ -259,6 +260,7 @@ export interface AcceptedDonor {
   name: string;
   phone: string | null;
   sharesPhone: boolean;
+  contactConsented?: boolean;
   bloodGroup: BloodGroup;
   locality: string;
   distanceKm: number;
@@ -297,6 +299,7 @@ export interface FeedItem {
   unitsFulfilled: number;
   urgency: RequestUrgency;
   isSos: boolean;
+  isEmergency?: boolean;
   hospitalName: string;
   areaLabel: string;
   isVerified: boolean;
