@@ -1807,6 +1807,7 @@ body { background: #fff; }
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+
 @media (max-width: 520px) {
   .hh-donor-actions {
     width: 100%;
@@ -2778,6 +2779,10 @@ body { background: #fff; }
   border: 1px solid #bfdbfe;
 }
 
+.hh-role-tab:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 @media (max-width: 520px) {
   .hh-role-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -2916,4 +2921,55 @@ body { background: #fff; }
 
 .hh-camps-table tbody tr:hover {
   background: rgba(244, 244, 245, 0.55);
+}
+
+/* ---------- My Requests Section Hierarchy & Empty States ---------- */
+.hh-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hh-section-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hh-section-head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hh-section-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: clamp(24px, 4vw, 34px) clamp(16px, 3vw, 24px);
+}
+
+.hh-section-empty h3 {
+  margin: 2px 0 0;
+  font-size: 1.06rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.hh-section-empty p {
+  margin: 0;
+  max-width: 48ch;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+.hh-section-empty-cta {
+  margin-top: 4px;
 }

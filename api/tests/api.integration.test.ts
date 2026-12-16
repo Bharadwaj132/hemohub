@@ -862,4 +862,76 @@ describe.skipIf(!runDbTests)('Hemohub API End-to-End Integration', () => {
       });
     expect(dupDonorRes.status).toBe(409);
   });
+
+  it('isolates Super Admin login to /auth/superadmin/otp/* and blocks regular roles from admin APIs', async () => {
+    const { signAccessToken } = await import('../src/middleware/auth');
+
+    // Regular /auth/otp/request must reject SUPER_ADMIN loginRole and Super Admin phone
+    const stdRoleReq = await request(app)
+      .post('/api/v1/auth/otp/request')
+      .send({ phone: '9000000001', loginRole: 'SUPER_ADMIN' });
+    expect(stdRoleReq.status).toBe(403);
+
+    const stdSuperPhoneReq = await request(app)
+      .post('/api/v1/auth/otp/request')
+      .send({ phone: '9000000001', loginRole: 'SEEKER' });
+    expect(stdSuperPhoneReq.status).toBe(403);
+
+    const stdVerifyAttempt = await request(app)
+      .post('/api/v1/auth/otp/verify')
+      .send({ phone: '9000000001', code: '123456', loginRole: 'SUPER_ADMIN' });
+    expect(stdVerifyAttempt.status).toBe(403);
+
+    // Restricted /auth/superadmin/otp/request must reject non-Super-Admin and unknown phones
+    for (const phone of ['9000000004', '9000000101', '9000000002', '9000009997']) {
+      const deniedReq = await request(app).post('/api/v1/auth/superadmin/otp/request').send({ phone });
+      expect(deniedReq.status).toBe(403);
+      const deniedVerify = await request(app)
+        .post('/api/v1/auth/superadmin/otp/verify')
+        .send({ phone, code: '123456' });
+      expect(deniedVerify.status).toBe(403);
+    }
+
+    // Even a STANDARD-portal JWT minted for Super Admin ID cannot call /admin/*
+    const standardScopedToken = signAccessToken(
+      { id: '00000000-0000-4000-8000-000000000001', roles: ['SUPER_ADMIN', 'SEEKER'] },
+      'STANDARD',
+    );
+    const stdAdminRes = await request(app)
+      .get('/api/v1/admin/overview')
+      .set('Authorization', `Bearer ${standardScopedToken}`);
+    expect(stdAdminRes.status).toBe(403);
+
+    // Regular roles (Seeker & Multi-Org Admin) cannot access /admin/* endpoints
+    const seeker = await loginWithDemoPhone('9000000004');
+    const orgAdmin = await loginWithDemoPhone('9000000002');
+    for (const token of [seeker.token, orgAdmin.token]) {
+      const overviewRes = await request(app)
+        .get('/api/v1/admin/overview')
+        .set('Authorization', `Bearer ${token}`);
+      expect(overviewRes.status).toBe(403);
+      const orgsRes = await request(app)
+        .get('/api/v1/admin/organizations')
+        .set('Authorization', `Bearer ${token}`);
+      expect(orgsRes.status).toBe(403);
+    }
+
+    // Authorized Super Admin authenticates exclusively via /auth/superadmin/otp/* and unlocks /admin/*
+    const saReq = await request(app)
+      .post('/api/v1/auth/superadmin/otp/request')
+      .send({ phone: '9000000001' });
+    expect(saReq.status).toBe(202);
+    expect(saReq.body.devOtp).toBeTruthy();
+
+    const saVerify = await request(app)
+      .post('/api/v1/auth/superadmin/otp/verify')
+      .send({ phone: '9000000001', code: saReq.body.devOtp });
+    expect(saVerify.status).toBe(200);
+    expect(saVerify.body.user.roles).toContain('SUPER_ADMIN');
+
+    const okOverview = await request(app)
+      .get('/api/v1/admin/overview')
+      .set('Authorization', `Bearer ${saVerify.body.accessToken}`);
+    expect(okOverview.status).toBe(200);
+  });
 });

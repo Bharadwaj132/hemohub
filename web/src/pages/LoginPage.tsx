@@ -5,7 +5,6 @@ import {
   Lock,
   Search,
   Shield,
-  ShieldCheck,
   Smartphone,
   Sparkles,
 } from 'lucide-react';
@@ -23,31 +22,36 @@ import {
   inferLoginRoleFromPath,
   isDonorUser,
   sanitizeReturnPath,
-  type LoginRole,
+  type StandardLoginRole,
 } from '../utils/roles';
 
 const ROLE_FLOWS: Array<{
-  role: LoginRole;
+  role: StandardLoginRole;
   icon: typeof Search;
   restricted: boolean;
 }> = [
   { role: 'SEEKER', icon: Search, restricted: false },
   { role: 'DONOR', icon: HeartHandshake, restricted: false },
   { role: 'ORG_ADMIN', icon: Building2, restricted: true },
-  { role: 'SUPER_ADMIN', icon: ShieldCheck, restricted: true },
 ];
 
 const DEMO_PERSONAS: Array<{
-  key: 'superAdmin' | 'multiOrgAdmin' | 'seeker' | 'eligibleDonor' | 'cooldownDonor';
+  key: 'multiOrgAdmin' | 'seeker' | 'eligibleDonor' | 'cooldownDonor';
   phone: string;
-  loginRole: LoginRole;
+  loginRole: StandardLoginRole;
 }> = [
-  { key: 'superAdmin', phone: '9000000001', loginRole: 'SUPER_ADMIN' },
   { key: 'multiOrgAdmin', phone: '9000000002', loginRole: 'ORG_ADMIN' },
   { key: 'seeker', phone: '9000000004', loginRole: 'SEEKER' },
   { key: 'eligibleDonor', phone: '9000000101', loginRole: 'DONOR' },
   { key: 'cooldownDonor', phone: '9000000102', loginRole: 'DONOR' },
 ];
+
+function normalizeStandardRole(role: unknown, requestedFrom?: string): StandardLoginRole {
+  if (role === 'SEEKER' || role === 'DONOR' || role === 'ORG_ADMIN') {
+    return role;
+  }
+  return inferLoginRoleFromPath(requestedFrom);
+}
 
 export function LoginPage() {
   const { t } = useTranslation();
@@ -55,11 +59,13 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [urlParams] = useSearchParams();
-  const routeState = (location.state as { from?: string; role?: LoginRole; phone?: string } | null) ?? null;
+  const routeState =
+    (location.state as { from?: string; role?: StandardLoginRole | string; phone?: string } | null) ??
+    null;
   const requestedFrom = routeState?.from ?? sanitizeReturnPath(urlParams.get('from')) ?? undefined;
 
-  const [selectedRole, setSelectedRole] = useState<LoginRole>(
-    () => routeState?.role ?? inferLoginRoleFromPath(requestedFrom),
+  const [selectedRole, setSelectedRole] = useState<StandardLoginRole>(() =>
+    normalizeStandardRole(routeState?.role, requestedFrom),
   );
   const [phone, setPhone] = useState(() => (routeState?.phone ?? '').replace(/\D/g, '').slice(-10));
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
@@ -70,9 +76,9 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const isAdminRole = selectedRole === 'SUPER_ADMIN' || selectedRole === 'ORG_ADMIN';
+  const isAdminRole = selectedRole === 'ORG_ADMIN';
 
-  const handleRoleSelect = (role: LoginRole) => {
+  const handleRoleSelect = (role: StandardLoginRole) => {
     setSelectedRole(role);
     setStep('phone');
     setCode('');
@@ -81,7 +87,7 @@ export function LoginPage() {
     setError(null);
   };
 
-  const requestOtp = async (targetPhone: string, roleOverride?: LoginRole) => {
+  const requestOtp = async (targetPhone: string, roleOverride?: StandardLoginRole) => {
     const activeRole = roleOverride ?? selectedRole;
     setError(null);
     setBusy(true);

@@ -1,5 +1,6 @@
 import type { SessionUser, UserRole } from '../api/types';
 
+export type StandardLoginRole = 'ORG_ADMIN' | 'DONOR' | 'SEEKER';
 export type LoginRole = UserRole;
 
 export function isSuperAdminUser(user: SessionUser | null): boolean {
@@ -51,15 +52,14 @@ export function getDefaultDashboardForUser(user: SessionUser | null): string {
 }
 
 export function canAccessRoute(path: string, user: SessionUser): boolean {
-  if (path.startsWith('/admin')) return isSuperAdminUser(user);
+  if (path.startsWith('/admin') || path.startsWith('/superadmin')) return isSuperAdminUser(user);
   if (path.startsWith('/org')) return isOrgAdminUser(user);
   if (path.startsWith('/donor')) return isDonorUser(user);
   if (path.startsWith('/requests')) return isSeekerUser(user);
   return true;
 }
 
-export function inferLoginRoleFromPath(path?: string): LoginRole {
-  if (path?.startsWith('/admin')) return 'SUPER_ADMIN';
+export function inferLoginRoleFromPath(path?: string): StandardLoginRole {
   if (path?.startsWith('/org')) return 'ORG_ADMIN';
   if (path?.startsWith('/donor')) return 'DONOR';
   return 'SEEKER';

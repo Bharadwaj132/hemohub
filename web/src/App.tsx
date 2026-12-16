@@ -18,6 +18,7 @@ import { RegisterDonorPage } from './pages/RegisterDonorPage';
 import { RequestTrackerPage } from './pages/RequestTrackerPage';
 import { RequestsPage } from './pages/RequestsPage';
 import { SearchPage } from './pages/SearchPage';
+import { SuperAdminLoginPage } from './pages/SuperAdminLoginPage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
 
 export function AppRoutes() {
@@ -39,6 +40,7 @@ export function AppRoutes() {
         <Route path="/privacy" element={<LegalPage kind="privacy" />} />
         <Route path="/consent/:token" element={<ConsentLinkPage />} />
         <Route path="/org" element={<OrgPortalPage />} />
+        <Route path="/superadmin" element={<SuperAdminLoginPage />} />
         <Route path="/admin" element={<SuperAdminPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

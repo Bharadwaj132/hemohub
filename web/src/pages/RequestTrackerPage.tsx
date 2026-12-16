@@ -102,10 +102,8 @@ export function RequestTrackerPage() {
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="hh-row" style={{ gap: 8, flexWrap: 'wrap' }}>
               <UrgencyBadge urgency={r.urgency} isSos={r.isSos} />
-              {r.isVerified ? (
-                <span className="hh-badge hh-badge-success"><BadgeCheck size={13} /> {t('tracker.verifiedByCentre')}</span>
-              ) : (
-                <span className="hh-badge hh-badge-neutral"><Clock size={13} /> {t('tracker.awaitingVerification')}</span>
+              {r.isVerified && (
+                <span className="hh-badge hh-badge-success"><BadgeCheck size={13} /> {t('common.verified')}</span>
               )}
             </div>
             <h2 style={{ margin: '8px 0 2px', fontSize: '1.25rem' }}>

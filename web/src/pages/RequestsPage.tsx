@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   Building2,
   CalendarClock,
+  Droplets,
   PauseCircle,
   PlayCircle,
   PlusCircle,
@@ -11,7 +12,7 @@ import {
   SkipForward,
   Users,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api/client';
@@ -26,6 +27,60 @@ import {
   translateStatus,
 } from '../i18n/format';
 import { isSeekerUser } from '../utils/roles';
+
+function SectionHeader({
+  title,
+  description,
+  count,
+  action,
+}: {
+  title: string;
+  description: string;
+  count: number;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="hh-section-head">
+      <div className="hh-section-head-copy">
+        <div className="hh-section-head-title">
+          <h2 className="hh-section-title" style={{ margin: 0 }}>{title}</h2>
+          {count > 0 && <span className="hh-badge hh-badge-neutral">{count}</span>}
+        </div>
+        <p className="hh-muted" style={{ margin: 0, fontSize: '0.88rem' }}>
+          {description}
+        </p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function SectionEmptyState({
+  icon,
+  title,
+  description,
+  ctaTo,
+  ctaLabel,
+  ctaIcon,
+}: {
+  icon: ReactNode;
+  title: string;
+  description: string;
+  ctaTo: string;
+  ctaLabel: string;
+  ctaIcon: ReactNode;
+}) {
+  return (
+    <div className="hh-card hh-section-empty">
+      <span className="hh-icon-tile">{icon}</span>
+      <h3>{title}</h3>
+      <p>{description}</p>
+      <Link to={ctaTo} className="hh-btn hh-btn-primary hh-section-empty-cta">
+        {ctaIcon} {ctaLabel}
+      </Link>
+    </div>
+  );
+}
 
 function RecurringSchedulesSection() {
   const { t } = useTranslation();
@@ -82,25 +137,33 @@ function RecurringSchedulesSection() {
   const list = schedulesQuery.data?.registrations ?? [];
 
   return (
-    <section className="hh-stack" style={{ gap: 12 }}>
-      <div className="hh-between">
-        <h2 className="hh-section-title">{t('requests.recurringTitle')}</h2>
-        <Link to="/recurring/new" className="hh-btn hh-btn-sm hh-btn-secondary">
-          <CalendarClock size={15} /> {t('recurring.registerCta')}
-        </Link>
-      </div>
+    <section className="hh-stack" style={{ gap: 14 }}>
+      <SectionHeader
+        title={t('requests.recurringTitle')}
+        description={t('requests.recurringDesc')}
+        count={list.length}
+        action={
+          list.length > 0 ? (
+            <Link to="/recurring/new" className="hh-btn hh-btn-sm hh-btn-secondary">
+              <CalendarClock size={15} /> {t('recurring.registerCta')}
+            </Link>
+          ) : undefined
+        }
+      />
 
       {actionError && <div className="hh-alert hh-alert-danger">{actionError}</div>}
 
       {schedulesQuery.isPending ? (
         <div className="hh-card hh-muted">{t('common.loading')}</div>
       ) : list.length === 0 ? (
-        <div className="hh-card hh-between" style={{ gap: 12 }}>
-          <span className="hh-muted">{t('requests.noRecurring')}</span>
-          <Link to="/recurring/new" className="hh-btn hh-btn-sm hh-btn-primary">
-            {t('recurring.registerCta')}
-          </Link>
-        </div>
+        <SectionEmptyState
+          icon={<CalendarClock size={22} />}
+          title={t('requests.emptyRecurringTitle')}
+          description={t('requests.noRecurring')}
+          ctaTo="/recurring/new"
+          ctaLabel={t('recurring.registerCta')}
+          ctaIcon={<CalendarClock size={16} />}
+        />
       ) : (
         <div className="hh-grid-2">
           {list.map((reg) => {
@@ -224,17 +287,30 @@ function MyBloodRequests() {
   const list = query.data?.requests ?? [];
 
   return (
-    <section className="hh-stack" style={{ gap: 12 }}>
-      <div className="hh-between">
-        <h2 className="hh-section-title">{t('requests.bloodRequestsTitle')}</h2>
-        <Link to="/request/new" className="hh-btn hh-btn-sm hh-btn-primary">
-          <PlusCircle size={15} /> {t('nav.requestBlood')}
-        </Link>
-      </div>
+    <section className="hh-stack" style={{ gap: 14 }}>
+      <SectionHeader
+        title={t('requests.bloodRequestsTitle')}
+        description={t('requests.bloodRequestsDesc')}
+        count={list.length}
+        action={
+          list.length > 0 ? (
+            <Link to="/request/new" className="hh-btn hh-btn-sm hh-btn-primary">
+              <PlusCircle size={15} /> {t('nav.requestBlood')}
+            </Link>
+          ) : undefined
+        }
+      />
       {query.isPending ? (
         <div className="hh-card hh-muted">{t('common.loading')}</div>
       ) : list.length === 0 ? (
-        <div className="hh-card hh-muted">{t('requests.noBloodRequests')}</div>
+        <SectionEmptyState
+          icon={<Droplets size={22} />}
+          title={t('requests.emptyBloodTitle')}
+          description={t('requests.noBloodRequests')}
+          ctaTo="/request/new"
+          ctaLabel={t('nav.requestBlood')}
+          ctaIcon={<PlusCircle size={16} />}
+        />
       ) : (
         <div className="hh-grid-2">
           {list.map((r) => {
@@ -335,8 +411,8 @@ export function RequestsPage() {
   }
 
   return (
-    <div className="hh-stack" style={{ gap: 18 }}>
-      <div className="hh-between">
+    <div className="hh-stack" style={{ gap: 28 }}>
+      <div className="hh-between" style={{ gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ margin: '0 0 4px', fontSize: '1.55rem' }}>{t('requests.title')}</h1>
           <p className="hh-muted" style={{ margin: 0 }}>
@@ -348,9 +424,9 @@ export function RequestsPage() {
         </Link>
       </div>
 
-      <RecurringSchedulesSection />
-
       <MyBloodRequests />
+
+      <RecurringSchedulesSection />
     </div>
   );
 }

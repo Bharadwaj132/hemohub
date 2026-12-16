@@ -128,7 +128,7 @@ export function SuperAdminPage() {
       <div className="hh-card" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center' }}>
         <h1 style={{ marginTop: 0 }}>{t('admin.title')}</h1>
         <p className="hh-muted">{t('admin.signInGate')}</p>
-        <Link to="/login" state={{ from: '/admin', role: 'SUPER_ADMIN' }} className="hh-btn hh-btn-primary">
+        <Link to="/superadmin" className="hh-btn hh-btn-primary">
           {t('admin.signInBtn')}
         </Link>
       </div>
@@ -144,7 +144,7 @@ export function SuperAdminPage() {
           <Link to={getDefaultDashboardForUser(user)} className="hh-btn hh-btn-primary">
             {t('common.backToDashboard')}
           </Link>
-          <Link to="/login" state={{ from: '/admin', role: 'SUPER_ADMIN' }} className="hh-btn hh-btn-secondary">
+          <Link to="/superadmin" className="hh-btn hh-btn-secondary">
             {t('admin.signInBtn')}
           </Link>
         </div>

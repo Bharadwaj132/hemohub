@@ -222,6 +222,8 @@ export const en = {
     noActiveOtp: 'No active OTP found. Please request a new code.',
     tooManyOtp: 'Too many failed OTP attempts. Please request a new code.',
     notSuperAdmin: 'This mobile number is not authorized for Super Admin access.',
+    superAdminRestrictedPortal:
+      'Super Admin accounts must sign in through the restricted /superadmin portal.',
     notOrgAdmin: 'This mobile number is not assigned to any blood bank or hospital centre.',
     accountSuspended: 'Your account is suspended. Please contact support.',
     invalidPhone: 'Enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.',
@@ -490,23 +492,25 @@ export const en = {
         flowNote: 'Restricted Blood Bank Admin flow — verifies assigned centres and opens the Blood Bank Portal.',
         phonePlaceholder: 'e.g. 9000000002',
       },
-      SUPER_ADMIN: {
-        title: 'Super Admin',
-        desc: 'Platform governance & safety',
-        flowNote: 'Restricted Super Admin flow — verifies platform administrator access and opens the Control Plane.',
-        phonePlaceholder: 'e.g. 9000000001',
-      },
     },
     verifyBtn: 'Verify & Sign In',
     quickDemoTitle: 'One-Click Hackathon Demo Personas',
     quickDemoSubtitle: 'Select any pre-seeded persona below to generate an instant on-screen OTP:',
     personas: {
-      superAdmin: { label: 'Super Admin', hint: 'Creates orgs & assigns admins' },
       multiOrgAdmin: { label: 'Multi-Org Admin', hint: 'Manages KIMS Kondapur + Apollo' },
       seeker: { label: 'Seeker', hint: 'Searches blood & submits requests' },
       eligibleDonor: { label: 'Eligible Donor (O+)', hint: 'Kondapur · receives nearby alerts' },
       cooldownDonor: { label: 'Cooldown Donor', hint: 'Donated 15d ago (excluded)' },
     },
+  },
+  superAdminAuth: {
+    title: 'Restricted Super Admin Portal',
+    subtitle:
+      'Authorized platform administrators only. Enter your registered Super Admin mobile number to verify with OTP.',
+    restrictedNotice:
+      'Restricted Super Admin flow — verifies platform administrator credentials and opens the Control Plane.',
+    phonePlaceholder: 'Enter registered Super Admin mobile number',
+    signOutToSwitch: 'Sign Out',
   },
   otpField: {
     resend: 'Resend',
@@ -677,8 +681,14 @@ export const en = {
     enableSeekerBtn: 'Enable Seeker Access',
     goToDonorHub: 'Go to Donor Hub',
     bloodRequestsTitle: 'Blood requests',
+    bloodRequestsDesc:
+      'Track active donor responses, in-app chat coordination, and nearby blood centre stock for your requests.',
+    emptyBloodTitle: 'No blood requests yet',
     noBloodRequests: "No blood requests yet. Post one and we'll alert eligible donors nearby.",
     recurringTitle: 'Regular Transfusion Schedules',
+    recurringDesc:
+      'Planned recurring transfusion schedules for Thalassemia, Sickle Cell, or chronic care patients.',
+    emptyRecurringTitle: 'No regular transfusion schedules yet',
     noRecurring: 'No regular transfusion schedule registered yet (Thalassemia, Sickle Cell, Dialysis).',
     directRequestsTitle: 'Direct donor contact requests',
     findDonorsBtn: 'Find Donors',
@@ -924,7 +934,7 @@ export const en = {
   },
   admin: {
     title: 'Super Admin Control Plane',
-    signInGate: 'Super Admin privileges required. Sign in with the Super Admin persona (+919000000001).',
+    signInGate: 'Super Admin privileges required. Sign in through the restricted /superadmin portal.',
     accessDenied:
       'Your current account does not have Super Admin permissions. Sign in with an authorized Super Admin account or return to your dashboard.',
     signInBtn: 'Sign In as Super Admin',

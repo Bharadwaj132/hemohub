@@ -1,19 +1,24 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool';
-import { requireAuth, signAccessToken, type UserRole } from '../middleware/auth';
+import { requireAuth, signAccessToken, type AuthPortal, type UserRole } from '../middleware/auth';
 import { recordAudit } from '../services/audit';
 import { requestOtpChallenge, verifyOtpChallenge } from '../services/otp';
 import { normalizeIndianPhone } from '../services/phones';
 
 export const authRouter = Router();
 
-export const LOGIN_ROLES = ['SUPER_ADMIN', 'ORG_ADMIN', 'SEEKER', 'DONOR'] as const;
+export const STANDARD_LOGIN_ROLES = ['ORG_ADMIN', 'SEEKER', 'DONOR'] as const;
+export const LOGIN_ROLES = ['SUPER_ADMIN', ...STANDARD_LOGIN_ROLES] as const;
 export type LoginRole = (typeof LOGIN_ROLES)[number];
 
 const OtpRequestSchema = z.object({
   phone: z.string().min(10, 'Enter a valid 10-digit mobile number'),
   loginRole: z.enum(LOGIN_ROLES).optional(),
+});
+
+const SuperAdminOtpRequestSchema = z.object({
+  phone: z.string().min(10, 'Enter a valid 10-digit mobile number'),
 });
 
 const AccountStatusSchema = z.object({
@@ -26,6 +31,12 @@ const OtpVerifySchema = z.object({
   fullName: z.string().max(100).optional(),
   roleChoice: z.enum(['SEEKER', 'DONOR', 'BOTH']).optional(),
   loginRole: z.enum(LOGIN_ROLES).optional(),
+  preferredLanguage: z.enum(['en', 'te', 'hi', 'kn']).optional(),
+});
+
+const SuperAdminOtpVerifySchema = z.object({
+  phone: z.string().min(10),
+  code: z.string().length(6, 'Enter the 6-digit verification code'),
   preferredLanguage: z.enum(['en', 'te', 'hi', 'kn']).optional(),
 });
 
@@ -74,7 +85,11 @@ export function resolveRolesForLogin(
   return { ok: true, roles: [...nextRoles] };
 }
 
-async function authorizeLoginAttempt(phone: string, loginRole?: LoginRole) {
+async function authorizeLoginAttempt(
+  phone: string,
+  loginRole?: LoginRole,
+  portal: AuthPortal = 'STANDARD',
+) {
   const userRes = await query<{ id: string; roles: UserRole[]; is_active: boolean }>(
     'SELECT id, roles, is_active FROM users WHERE phone = $1',
     [phone],
@@ -86,6 +101,16 @@ async function authorizeLoginAttempt(phone: string, loginRole?: LoginRole) {
       status: 403 as const,
       error: 'Your account is suspended. Please contact support.',
     };
+  }
+
+  if (portal === 'STANDARD') {
+    if (loginRole === 'SUPER_ADMIN' || existing?.roles.includes('SUPER_ADMIN')) {
+      return {
+        ok: false as const,
+        status: 403 as const,
+        error: 'Super Admin authentication is only permitted through the restricted /superadmin portal.',
+      };
+    }
   }
 
   let activeOrgCount = 0;
@@ -103,13 +128,30 @@ async function authorizeLoginAttempt(phone: string, loginRole?: LoginRole) {
   return resolveRolesForLogin(existing?.roles ?? null, loginRole, undefined, activeOrgCount);
 }
 
+function handleAuthRouteError(
+  res: Response,
+  next: NextFunction,
+  err: unknown,
+  zodFallback: string,
+): void {
+  if (err instanceof z.ZodError) {
+    res.status(400).json({ error: err.errors[0]?.message ?? zodFallback });
+    return;
+  }
+  if (err instanceof Error && err.message.includes('mobile number')) {
+    res.status(400).json({ error: err.message });
+    return;
+  }
+  next(err);
+}
+
 const UpdateMeSchema = z.object({
   fullName: z.string().min(1).max(100).optional(),
   preferredLanguage: z.enum(['en', 'te', 'hi', 'kn']).optional(),
   addRole: z.enum(['DONOR', 'SEEKER']).optional(),
 });
 
-async function buildUserSessionPayload(userId: string) {
+async function buildUserSessionPayload(userId: string, authPortal: AuthPortal = 'STANDARD') {
   const userRes = await query<{
     id: string;
     phone: string;
@@ -145,11 +187,16 @@ async function buildUserSessionPayload(userId: string) {
     [userId],
   );
 
+  const roles =
+    authPortal === 'SUPER_ADMIN'
+      ? user.roles
+      : user.roles.filter((r) => r !== 'SUPER_ADMIN');
+
   return {
     id: user.id,
     phone: user.phone,
     fullName: user.full_name,
-    roles: user.roles,
+    roles,
     preferredLanguage: user.preferred_language,
     organizations: orgsRes.rows,
     unreadNotifications: Number(unreadRes.rows[0]?.count ?? 0),
@@ -202,7 +249,7 @@ authRouter.post('/auth/otp/request', async (req, res, next) => {
   try {
     const parsed = OtpRequestSchema.parse(req.body);
     const phone = normalizeIndianPhone(parsed.phone);
-    const authz = await authorizeLoginAttempt(phone, parsed.loginRole);
+    const authz = await authorizeLoginAttempt(phone, parsed.loginRole, 'STANDARD');
     if (!authz.ok) {
       res.status(authz.status).json({ error: authz.error });
       return;
@@ -214,15 +261,7 @@ authRouter.post('/auth/otp/request', async (req, res, next) => {
       ...challenge,
     });
   } catch (err) {
-    if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.errors[0]?.message ?? 'Invalid input' });
-      return;
-    }
-    if (err instanceof Error && err.message.includes('mobile number')) {
-      res.status(400).json({ error: err.message });
-      return;
-    }
-    next(err);
+    handleAuthRouteError(res, next, err, 'Invalid input');
   }
 });
 
@@ -230,7 +269,7 @@ authRouter.post('/auth/otp/verify', async (req, res, next) => {
   try {
     const parsed = OtpVerifySchema.parse(req.body);
     const phone = normalizeIndianPhone(parsed.phone);
-    const authz = await authorizeLoginAttempt(phone, parsed.loginRole);
+    const authz = await authorizeLoginAttempt(phone, parsed.loginRole, 'STANDARD');
     if (!authz.ok) {
       res.status(authz.status).json({ error: authz.error });
       return;
@@ -283,8 +322,8 @@ authRouter.post('/auth/otp/verify', async (req, res, next) => {
       return { userId: inserted.rows[0].id, isNew: true };
     });
 
-    const user = await buildUserSessionPayload(userId);
-    const accessToken = signAccessToken({ id: user.id, roles: user.roles });
+    const user = await buildUserSessionPayload(userId, 'STANDARD');
+    const accessToken = signAccessToken({ id: user.id, roles: user.roles }, 'STANDARD');
 
     await recordAudit(user.id, isNew ? 'auth.registered' : 'auth.login', 'user', user.id, {
       roles: user.roles,
@@ -298,21 +337,80 @@ authRouter.post('/auth/otp/verify', async (req, res, next) => {
       user,
     });
   } catch (err) {
-    if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.errors[0]?.message ?? 'Invalid verification request' });
+    handleAuthRouteError(res, next, err, 'Invalid verification request');
+  }
+});
+
+// Restricted Super Admin OTP endpoints — only reachable for verified active SUPER_ADMIN accounts via /superadmin
+authRouter.post('/auth/superadmin/otp/request', async (req, res, next) => {
+  try {
+    const parsed = SuperAdminOtpRequestSchema.parse(req.body);
+    const phone = normalizeIndianPhone(parsed.phone);
+    const authz = await authorizeLoginAttempt(phone, 'SUPER_ADMIN', 'SUPER_ADMIN');
+    if (!authz.ok) {
+      res.status(authz.status).json({ error: authz.error });
       return;
     }
-    if (err instanceof Error && err.message.includes('mobile number')) {
-      res.status(400).json({ error: err.message });
+    const challenge = await requestOtpChallenge(phone);
+    res.status(202).json({
+      phone,
+      loginRole: 'SUPER_ADMIN',
+      ...challenge,
+    });
+  } catch (err) {
+    handleAuthRouteError(res, next, err, 'Invalid input');
+  }
+});
+
+authRouter.post('/auth/superadmin/otp/verify', async (req, res, next) => {
+  try {
+    const parsed = SuperAdminOtpVerifySchema.parse(req.body);
+    const phone = normalizeIndianPhone(parsed.phone);
+    const authz = await authorizeLoginAttempt(phone, 'SUPER_ADMIN', 'SUPER_ADMIN');
+    if (!authz.ok) {
+      res.status(authz.status).json({ error: authz.error });
       return;
     }
-    next(err);
+
+    try {
+      await verifyOtpChallenge(phone, parsed.code);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+
+    const userRes = await query<{ id: string; roles: UserRole[]; is_active: boolean }>(
+      'SELECT id, roles, is_active FROM users WHERE phone = $1',
+      [phone],
+    );
+    const row = userRes.rows[0];
+    if (!row || !row.is_active || !row.roles.includes('SUPER_ADMIN')) {
+      res.status(403).json({ error: 'This mobile number is not authorized for Super Admin access.' });
+      return;
+    }
+
+    const user = await buildUserSessionPayload(row.id, 'SUPER_ADMIN');
+    const accessToken = signAccessToken({ id: user.id, roles: user.roles }, 'SUPER_ADMIN');
+
+    await recordAudit(user.id, 'auth.superadmin_login', 'user', user.id, {
+      roles: user.roles,
+      loginRole: 'SUPER_ADMIN',
+    });
+
+    res.json({
+      accessToken,
+      isNew: false,
+      loginRole: 'SUPER_ADMIN',
+      user,
+    });
+  } catch (err) {
+    handleAuthRouteError(res, next, err, 'Invalid verification request');
   }
 });
 
 authRouter.get('/me', requireAuth, async (req, res, next) => {
   try {
-    const payload = await buildUserSessionPayload(req.user!.id);
+    const payload = await buildUserSessionPayload(req.user!.id, req.user!.authPortal);
     res.json(payload);
   } catch (err) {
     next(err);
@@ -344,7 +442,7 @@ authRouter.patch('/me', requireAuth, async (req, res, next) => {
       );
     }
 
-    const payload = await buildUserSessionPayload(userId);
+    const payload = await buildUserSessionPayload(userId, req.user!.authPortal);
     res.json(payload);
   } catch (err) {
     if (err instanceof z.ZodError) {

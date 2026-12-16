@@ -168,6 +168,7 @@ const API_ERROR_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/no active otp/i, 'errors.noActiveOtp'],
   [/too many failed otp/i, 'errors.tooManyOtp'],
   [/not authorized for super admin/i, 'errors.notSuperAdmin'],
+  [/super admin.*(?:restricted|portal)/i, 'errors.superAdminRestrictedPortal'],
   [/not assigned to any blood bank/i, 'errors.notOrgAdmin'],
   [/account is suspended/i, 'errors.accountSuspended'],
   [/10-digit indian mobile/i, 'errors.invalidPhone'],

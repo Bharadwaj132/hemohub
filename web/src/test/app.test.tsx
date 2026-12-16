@@ -421,28 +421,28 @@ describe('Hemohub PWA UI', () => {
     expect(document.cookie).toContain('hemohub_lang=te');
   });
 
-  it('supports role-based login flows for Super Admin, Multi-Org Admin, Seeker, and Donor and enforces dashboard permissions', async () => {
+  it('removes Super Admin from /login, restricts Super Admin auth to /superadmin, and enforces role permissions', async () => {
     const authPayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
 
-      if (url.includes('/api/v1/auth/otp/request')) {
+      if (url.includes('/api/v1/auth/superadmin/otp/request')) {
         authPayloads.push({ url, body });
-        if (body.loginRole === 'SUPER_ADMIN' && String(body.phone).includes('9000000004')) {
+        if (!String(body.phone).includes('9000000001')) {
           return new Response(
             JSON.stringify({ error: 'This mobile number is not authorized for Super Admin access.' }),
             { status: 403 },
           );
         }
         return new Response(
-          JSON.stringify({ phone: `+91${String(body.phone).replace(/^\+91/, '')}`, devOtp: '123456' }),
+          JSON.stringify({ phone: '+919000000001', devOtp: '123456' }),
           { status: 202 },
         );
       }
 
-      if (url.includes('/api/v1/auth/otp/verify')) {
+      if (url.includes('/api/v1/auth/superadmin/otp/verify')) {
         authPayloads.push({ url, body });
         return new Response(
           JSON.stringify({
@@ -492,26 +492,28 @@ describe('Hemohub PWA UI', () => {
       return new Response(JSON.stringify({}), { status: 200 });
     });
 
+    // Regular /login exposes ONLY Seeker, Donor, and Multi-Org Admin — Super Admin role card and persona are gone
     const loginView = renderAt('/login');
-
-    // All 4 distinct role tabs are selectable
     const roleGroup = screen.getByRole('radiogroup', { name: /Select your role/i });
     expect(roleGroup).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Seeker/i })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Donor/i })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Multi-Org Admin/i })).toBeInTheDocument();
-    const superAdminTab = screen.getByRole('radio', { name: /Super Admin/i });
+    expect(screen.queryByRole('radio', { name: /Super Admin/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/9000000001/)).not.toBeInTheDocument();
+    loginView.unmount();
 
-    // Unauthorized phone in Super Admin flow shows 403 authorization error
-    fireEvent.click(superAdminTab);
-    expect(screen.getByText(/Authorized staff accounts only/i)).toBeInTheDocument();
+    // Dedicated /superadmin portal rejects regular users and only logs in Super Admin via /auth/superadmin/otp/*
+    const superLoginView = renderAt('/superadmin');
+    expect(screen.getByRole('heading', { name: /Restricted Super Admin Portal/i })).toBeInTheDocument();
+    expect(screen.getByText(/Restricted Super Admin flow/i)).toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText(/Mobile Number/i), { target: { value: '9000000004' } });
     fireEvent.click(screen.getByRole('button', { name: /Send OTP/i }));
     await waitFor(() => {
       expect(screen.getByText(/not authorized for Super Admin access/i)).toBeInTheDocument();
     });
 
-    // Authorized Super Admin OTP flow omits community signup fields and redirects to /admin
     fireEvent.change(screen.getByLabelText(/Mobile Number/i), { target: { value: '9000000001' } });
     fireEvent.click(screen.getByRole('button', { name: /Send OTP/i }));
     await waitFor(() => {
@@ -525,10 +527,10 @@ describe('Hemohub PWA UI', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Super Admin Control Plane/i })).toBeInTheDocument();
     });
-    expect(authPayloads.some((p) => p.body.loginRole === 'SUPER_ADMIN')).toBe(true);
-    loginView.unmount();
+    expect(authPayloads.some((p) => p.url.includes('/api/v1/auth/superadmin/otp/verify'))).toBe(true);
+    superLoginView.unmount();
 
-    // Seeker-only session is blocked from Super Admin & Blood Bank portals
+    // Seeker & Multi-Org Admin sessions are blocked from both /admin and /superadmin
     window.localStorage.setItem('hemohub_access_token', 'seeker-jwt');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
@@ -557,7 +559,15 @@ describe('Hemohub PWA UI', () => {
       expect(screen.getByText(/does not have Super Admin permissions/i)).toBeInTheDocument();
     });
     expect(screen.getByRole('link', { name: /Go to My Dashboard/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Sign In as Super Admin/i })).toHaveAttribute('href', '/superadmin');
     restrictedAdminView.unmount();
+
+    const restrictedSuperPortalView = renderAt('/superadmin');
+    await waitFor(() => {
+      expect(screen.getByText(/does not have Super Admin permissions/i)).toBeInTheDocument();
+    });
+    expect(screen.getByRole('link', { name: /Go to My Dashboard/i })).toBeInTheDocument();
+    restrictedSuperPortalView.unmount();
 
     const restrictedOrgView = renderAt('/org');
     await waitFor(() => {
@@ -819,9 +829,13 @@ describe('Hemohub PWA UI', () => {
     expect(screen.getByRole('link', { name: /Register as donor/i })).toHaveAttribute('href', '/register-donor');
     donorView.unmount();
 
-    renderAt('/login');
+    const loginView = renderAt('/login');
     expect(screen.getByRole('link', { name: /Register as donor/i })).toHaveAttribute('href', '/register-donor');
-    fireEvent.click(screen.getByRole('radio', { name: /Super Admin/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /Multi-Org Admin/i }));
+    expect(screen.queryByRole('link', { name: /Register as donor/i })).not.toBeInTheDocument();
+    loginView.unmount();
+
+    renderAt('/superadmin');
     expect(screen.queryByRole('link', { name: /Register as donor/i })).not.toBeInTheDocument();
   });
 
@@ -1595,11 +1609,12 @@ describe('Hemohub PWA UI', () => {
           { status: 200 },
         );
       }
-      if (url.includes('/api/v1/blood-requests/req-check')) {
+      if (url.includes('/api/v1/blood-requests/req-check') || url.includes('/api/v1/blood-requests/req-unverified')) {
+        const isVerified = url.includes('req-check');
         return new Response(
           JSON.stringify({
             request: {
-              id: 'req-check',
+              id: isVerified ? 'req-check' : 'req-unverified',
               requesterId: 'seeker-99',
               patientName: 'Rohan Rao',
               patientFirstName: 'Rohan',
@@ -1622,7 +1637,7 @@ describe('Hemohub PWA UI', () => {
               maxWave: 4,
               canExpand: false,
               lastWaveAt: new Date().toISOString(),
-              isVerified: true,
+              isVerified,
               flagged: false,
               flagReasons: [],
               expiresAt: new Date(Date.now() + 86400000).toISOString(),
@@ -1646,13 +1661,24 @@ describe('Hemohub PWA UI', () => {
     ).toBeInTheDocument();
     newReqView.unmount();
 
-    renderAt('/requests/req-check');
+    const verifiedTrackerView = renderAt('/requests/req-check');
     await waitFor(() => {
       expect(screen.getByText(/KIMS Kondapur/i)).toBeInTheDocument();
     });
+    expect(screen.getByText(/^Verified$/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Verified by blood centre/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Awaiting verification/i)).not.toBeInTheDocument();
     expect(
       screen.getByText(/Your contact details \(attendee name and mobile number\) are shared with each donor once they accept/i),
     ).toBeInTheDocument();
+    verifiedTrackerView.unmount();
+
+    renderAt('/requests/req-unverified');
+    await waitFor(() => {
+      expect(screen.getByText(/KIMS Kondapur/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Awaiting verification/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Verified$/i)).not.toBeInTheDocument();
   });
 
   it('hides Become a donor for existing donors while showing it to seekers in Donate menu, footer, drawer, and Camps', async () => {
@@ -2033,5 +2059,106 @@ describe('Hemohub PWA UI', () => {
       'href',
       '/r/req-ab-pos?donate=1',
     );
+  });
+
+  it('orders Blood Requests before Regular Transfusion Schedules on My Requests and renders clean empty states without duplicate CTA buttons', async () => {
+    window.localStorage.setItem('hemohub_access_token', 'seeker-jwt');
+    let populated = false;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v1/me')) {
+        return new Response(
+          JSON.stringify({
+            id: 'seeker-1',
+            phone: '+919000000004',
+            fullName: 'Arjun Verma',
+            roles: ['SEEKER'],
+            preferredLanguage: 'en',
+            organizations: [],
+            unreadNotifications: 0,
+            hasDonorProfile: false,
+            donorBloodGroup: null,
+            donorAvailable: null,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/blood-requests/mine')) {
+        return new Response(
+          JSON.stringify({
+            requests: populated
+              ? [
+                  {
+                    id: 'req-1',
+                    requesterId: 'seeker-1',
+                    patientName: 'Suresh Rao',
+                    bloodGroup: 'O+',
+                    component: 'PRBC',
+                    unitsNeeded: 2,
+                    unitsFulfilled: 0,
+                    urgency: 'CRITICAL',
+                    isSos: false,
+                    hospitalName: 'KIMS Kondapur',
+                    areaLabel: 'Kondapur',
+                    notes: '',
+                    status: 'OPEN',
+                    wave: 0,
+                    radiusKm: 3,
+                    maxWave: 4,
+                    canExpand: false,
+                    lastWaveAt: new Date().toISOString(),
+                    isVerified: true,
+                    flagged: false,
+                    flagReasons: [],
+                    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+                    closedAt: null,
+                    createdAt: new Date().toISOString(),
+                    acceptedCount: 1,
+                  },
+                ]
+              : [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v1/recurring-registrations/mine')) {
+        return new Response(JSON.stringify({ registrations: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    // 1. Empty state: Blood Requests appears before Regular Transfusion Schedules, each CTA appears ONCE
+    const emptyView = renderAt('/requests');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /No blood requests yet/i })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('heading', { name: /No regular transfusion schedules yet/i })).toBeInTheDocument();
+
+    const bloodHeading = screen.getByRole('heading', { name: /^Blood requests$/i });
+    const recurringHeading = screen.getByRole('heading', { name: /^Regular Transfusion Schedules$/i });
+    expect(Boolean(bloodHeading.compareDocumentPosition(recurringHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(
+      true,
+    );
+
+    const recurringCtas = screen.getAllByRole('link', { name: /Register Regular Transfusion/i });
+    expect(recurringCtas).toHaveLength(1);
+    expect(recurringCtas[0]).toHaveAttribute('href', '/recurring/new');
+
+    const main = document.querySelector('main')!;
+    const requestBloodInMain = within(main).getAllByRole('link', { name: /Request Blood/i });
+    expect(requestBloodInMain).toHaveLength(1);
+    expect(requestBloodInMain[0]).toHaveAttribute('href', '/request/new');
+    emptyView.unmount();
+
+    // 2. Populated state: Blood Requests header hosts single CTA and request card displays cleanly
+    populated = true;
+    renderAt('/requests');
+    await waitFor(() => {
+      expect(screen.getByText(/KIMS Kondapur/i)).toBeInTheDocument();
+    });
+    const mainPopulated = document.querySelector('main')!;
+    expect(within(mainPopulated).getAllByRole('link', { name: /Request Blood/i })).toHaveLength(1);
+    expect(screen.queryByRole('heading', { name: /No blood requests yet/i })).not.toBeInTheDocument();
   });
 });
